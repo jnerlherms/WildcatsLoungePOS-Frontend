@@ -1,0 +1,877 @@
+package com.citucss.POS.service;
+
+import com.citucss.POS.dto.CashPaymentRequest;
+import com.citucss.POS.dto.CounterSaleRequest;
+import com.citucss.POS.dto.OrderDashboardResponse;
+import com.citucss.POS.dto.OrderItemRequest;
+import com.citucss.POS.dto.OrderItemResponse;
+import com.citucss.POS.dto.OrderPageResponse;
+import com.citucss.POS.dto.OrderRequest;
+import com.citucss.POS.dto.OrderResponse;
+import com.citucss.POS.dto.SalesSummaryResponse;
+import com.citucss.POS.entity.Order;
+import com.citucss.POS.entity.OrderItem;
+import com.citucss.POS.entity.Product;
+import com.citucss.POS.repository.OrderRepository;
+import com.citucss.POS.repository.ProductRepository;
+import com.citucss.POS.repository.StaffShiftRepository;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class OrderService {
+
+    private static final DateTimeFormatter ORDER_NUM_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+    private static final LocalTime LUNCH_START = LocalTime.of(12, 0);
+    private static final LocalTime LUNCH_END = LocalTime.of(13, 0);
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("png", "jpg", "jpeg", "webp", "gif");
+    private static final Pattern SIZE_OPTION_OBJECT =
+        Pattern.compile("\\{[^{}]*\\}");
+    private static final Pattern SIZE_OPTION_NAME =
+        Pattern.compile("\"name\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+    private static final Pattern SIZE_OPTION_MODE =
+        Pattern.compile("\"mode\"\\s*:\\s*\"([^\"]*)\"");
+    private static final Pattern SIZE_OPTION_AMOUNT =
+        Pattern.compile("\"amount\"\\s*:\\s*(?:\"([^\"]*)\"|(null|-?\\d+(?:\\.\\d+)?))");
+
+    private final OrderRepository orderRepository;
+    private final ProductRepository productRepository;
+    private final StaffShiftRepository staffShiftRepository;
+    private final Path receiptsDir;
+    private final long unpaidTimeoutMinutes;
+
+    public OrderService(
+        OrderRepository orderRepository,
+        ProductRepository productRepository,
+        StaffShiftRepository staffShiftRepository,
+        @Value("${app.upload.dir:uploads}") String uploadDir,
+        @Value("${app.orders.unpaid-timeout-minutes:15}") long unpaidTimeoutMinutes
+    ) {
+        this.orderRepository = orderRepository;
+        this.productRepository = productRepository;
+        this.staffShiftRepository = staffShiftRepository;
+        this.receiptsDir = Paths.get(uploadDir).toAbsolutePath().normalize().resolve("receipts");
+        this.unpaidTimeoutMinutes = unpaidTimeoutMinutes;
+    }
+
+    public List<OrderResponse> getOrders(String status) {
+        List<Order> orders = (status != null && !status.isBlank())
+            ? orderRepository.findByStatusOrderByCreatedAtAsc(status.trim().toUpperCase())
+            : orderRepository.findAllByOrderByCreatedAtDesc();
+        return orders.stream().map(this::toResponse).toList();
+    }
+
+    public OrderPageResponse getOrdersPage(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Page<Order> result = orderRepository.findAllByOrderByCreatedAtDesc(pageable);
+        List<OrderResponse> items = result.getContent().stream().map(this::toResponse).toList();
+        return new OrderPageResponse(items, result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
+    }
+
+    public OrderDashboardResponse getDashboard(LocalDate date) {
+        LocalDate targetDate = date != null ? date : LocalDate.now();
+        LocalDateTime start = targetDate.atStartOfDay();
+        LocalDateTime end = targetDate.plusDays(1).atStartOfDay().minusNanos(1);
+        List<String> collectedStatuses = List.of("PAID", "READY", "COMPLETED");
+        long awaitingPayment = orderRepository.countByStatus("PENDING_PAYMENT");
+        long inBaristaQueue = orderRepository.countByStatusIn(List.of("PAID", "READY"));
+        long completedToday = orderRepository.countByStatusAndCompletedAtBetween("COMPLETED", start, end);
+        BigDecimal collectedSalesToday = orderRepository.sumCollectedSales(collectedStatuses, start, end);
+        if (collectedSalesToday == null) collectedSalesToday = BigDecimal.ZERO;
+        return new OrderDashboardResponse(awaitingPayment, inBaristaQueue, completedToday, collectedSalesToday);
+    }
+
+    public OrderResponse getOrderById(Long id) {
+        return toResponse(findOrderOrThrow(id));
+    }
+
+    @Transactional
+    public OrderResponse createOrder(OrderRequest request) {
+        if (request.getCustomerName() == null || request.getCustomerName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Customer name is required.");
+        }
+        Map<Long, Product> loadedProducts = validateAndReserveStock(request.getItems());
+
+        String paymentMethod = request.getPaymentMethod() != null && !request.getPaymentMethod().isBlank()
+            ? request.getPaymentMethod().trim().toUpperCase()
+            : "CASH";
+        if (!"CASH".equals(paymentMethod) && !"ONLINE".equals(paymentMethod)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payment method must be CASH or ONLINE.");
+        }
+
+        String orderType = request.getOrderType() != null && !request.getOrderType().isBlank()
+            ? request.getOrderType().trim().toUpperCase()
+            : "DINE_IN";
+        if (!"DINE_IN".equals(orderType) && !"TAKE_OUT".equals(orderType)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order type must be DINE_IN or TAKE_OUT.");
+        }
+
+        List<OrderItemRequest> pastryItems = new ArrayList<>();
+        List<OrderItemRequest> baristaItems = new ArrayList<>();
+        for (OrderItemRequest item : request.getItems()) {
+            if (requiresBarista(loadedProducts.get(item.getProductId()))) {
+                baristaItems.add(item);
+            } else {
+                pastryItems.add(item);
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        String customerName = request.getCustomerName().trim();
+        OrderResponse pastryResponse = null;
+        if (!pastryItems.isEmpty()) {
+            pastryResponse = saveCustomerOrder(
+                pastryItems, loadedProducts, customerName, paymentMethod, orderType,
+                "COMPLETED", now
+            );
+        }
+
+        if (baristaItems.isEmpty()) {
+            return pastryResponse;
+        }
+
+        return saveCustomerOrder(
+            baristaItems, loadedProducts, customerName, paymentMethod, orderType,
+            "PENDING_PAYMENT", now.plusSeconds(1)
+        );
+    }
+
+    private OrderResponse saveCustomerOrder(
+        List<OrderItemRequest> items,
+        Map<Long, Product> loadedProducts,
+        String customerName,
+        String paymentMethod,
+        String orderType,
+        String status,
+        LocalDateTime now
+    ) {
+        Order order = new Order();
+        order.setOrderNumber(generateOrderNumber(now));
+        order.setCustomerName(customerName);
+        order.setCreatedAt(now);
+        order.setStatus(status);
+        order.setPaymentMethod(paymentMethod);
+        order.setOrderType(orderType);
+        order.setOrderSource("ONLINE_ORDER");
+
+        BigDecimal total = addOrderItems(order, items, loadedProducts);
+        order.setTotalAmount(total);
+        if ("COMPLETED".equals(status)) {
+            order.setPaidAt(now);
+            order.setCompletedAt(now);
+            order.setAmountPaid(total);
+            order.setChangeAmount(BigDecimal.ZERO);
+        }
+        return toResponse(orderRepository.save(order));
+    }
+
+    @Transactional
+    public List<OrderResponse> createCounterSale(CounterSaleRequest request) {
+        LocalDateTime now = LocalDateTime.now();
+        boolean lunchBreak = lunchHoldUntil(now) != null;
+        String cashierName = request.getCashierName() == null
+            ? ""
+            : request.getCashierName().trim();
+        if (cashierName.isBlank()) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                lunchBreak
+                    ? "Enter a Cashier or Barista name for lunch-break sales."
+                    : "A timed-in cashier is required."
+            );
+        }
+        validateCashierOrBarista(cashierName);
+        Map<Long, Product> loadedProducts = validateAndReserveStock(request.getItems());
+
+        List<OrderItemRequest> pastryItems = new ArrayList<>();
+        List<OrderItemRequest> baristaItems = new ArrayList<>();
+        for (OrderItemRequest item : request.getItems()) {
+            if (requiresBarista(loadedProducts.get(item.getProductId()))) {
+                baristaItems.add(item);
+            } else {
+                pastryItems.add(item);
+            }
+        }
+
+        BigDecimal totalAmount = calculateItemsTotal(pastryItems, loadedProducts)
+            .add(calculateItemsTotal(baristaItems, loadedProducts));
+        BigDecimal amountPaid = request.getAmountPaid();
+        if (amountPaid == null || amountPaid.compareTo(totalAmount) < 0) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Amount paid must be at least " + totalAmount
+            );
+        }
+
+        String customerName = request.getCustomerName() != null
+            ? request.getCustomerName().trim()
+            : "";
+        if (!baristaItems.isEmpty() && customerName.isBlank()) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Customer name is required for drinks."
+            );
+        }
+
+        BigDecimal remainingPaid = amountPaid;
+        List<OrderResponse> createdOrders = new ArrayList<>();
+
+        if (!pastryItems.isEmpty()) {
+            BigDecimal pastryTotal = calculateItemsTotal(pastryItems, loadedProducts);
+            BigDecimal pastryPaid = remainingPaid.min(pastryTotal);
+            remainingPaid = remainingPaid.subtract(pastryPaid);
+            createdOrders.add(saveCounterSaleOrder(
+                pastryItems, loadedProducts, "COMPLETED", now, cashierName, "WALK-IN", pastryPaid
+            ));
+        }
+
+        if (!baristaItems.isEmpty()) {
+            createdOrders.add(saveCounterSaleOrder(
+                baristaItems, loadedProducts, "PAID", now.plusSeconds(1), cashierName, customerName, remainingPaid
+            ));
+        }
+
+        return createdOrders;
+    }
+
+    private boolean requiresBarista(Product product) {
+        String type = product.getCategory() != null
+            ? product.getCategory().getCategoryType()
+            : null;
+        if (type != null && !type.isBlank()) {
+            return !"PASTRY".equalsIgnoreCase(type.trim());
+        }
+        String category = product.getCategory() != null ? product.getCategory().getName() : "";
+        String normalized = category.toLowerCase();
+        return !normalized.contains("pastry")
+            && !normalized.contains("pastries")
+            && !normalized.contains("dessert");
+    }
+
+    private BigDecimal calculateItemsTotal(
+        List<OrderItemRequest> items,
+        Map<Long, Product> loadedProducts
+    ) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (OrderItemRequest item : items) {
+            Product product = loadedProducts.get(item.getProductId());
+            BigDecimal unitPrice = resolveUnitPrice(product, normalizeSize(product, item.getSize()));
+            total = total.add(unitPrice.multiply(BigDecimal.valueOf(item.getQuantity())));
+        }
+        return total;
+    }
+
+    private OrderResponse saveCounterSaleOrder(
+        List<OrderItemRequest> items,
+        Map<Long, Product> loadedProducts,
+        String status,
+        LocalDateTime now,
+        String cashierName,
+        String customerName,
+        BigDecimal paid
+    ) {
+        Order order = new Order();
+        order.setOrderNumber(generateOrderNumber(now));
+        order.setCustomerName(customerName);
+        order.setCreatedAt(now);
+        order.setStatus(status);
+        order.setPaymentMethod("CASH");
+        order.setOrderType("TAKE_OUT");
+        order.setOrderSource("COUNTER_SALE");
+        order.setCashierName(cashierName);
+        order.setPaidAt(now);
+        if ("PAID".equals(status)) {
+            order.setPrepareAfter(lunchHoldUntil(now));
+        }
+        if ("COMPLETED".equals(status)) {
+            order.setCompletedAt(now);
+        }
+
+        BigDecimal total = addOrderItems(order, items, loadedProducts);
+        order.setTotalAmount(total);
+        order.setAmountPaid(paid);
+        order.setChangeAmount(paid.subtract(total));
+        return toResponse(orderRepository.save(order));
+    }
+
+    private boolean isStockTracked(Product product) {
+        return product.getCategory() != null &&
+            "PASTRY".equalsIgnoreCase(product.getCategory().getCategoryType());
+    }
+
+    private Map<Long, Product> validateAndReserveStock(List<OrderItemRequest> items) {
+        if (items == null || items.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order must contain at least one item.");
+        }
+        Map<Long, Integer> totalQtyByProduct = new LinkedHashMap<>();
+        for (OrderItemRequest itemReq : items) {
+            if (itemReq.getProductId() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each order item requires a productId.");
+            }
+            if (itemReq.getQuantity() == null || itemReq.getQuantity() <= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Item quantity must be greater than 0.");
+            }
+            totalQtyByProduct.merge(itemReq.getProductId(), itemReq.getQuantity(), Integer::sum);
+        }
+
+        Map<Long, Product> loadedProducts = new HashMap<>();
+        for (Map.Entry<Long, Integer> entry : totalQtyByProduct.entrySet()) {
+            Long productId = entry.getKey();
+            int totalQty = entry.getValue();
+            Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found: " + productId));
+            if (Boolean.FALSE.equals(product.getActive())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Product is inactive: " + product.getName());
+            }
+            if (isStockTracked(product)) {
+                int stock = product.getStock() != null ? product.getStock() : 0;
+                if (stock < totalQty) {
+                    throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Insufficient stock for " + product.getName() + " (available: " + stock + ")"
+                    );
+                }
+                product.setStock(stock - totalQty);
+                loadedProducts.put(productId, productRepository.save(product));
+            } else {
+                loadedProducts.put(productId, product);
+            }
+        }
+        return loadedProducts;
+    }
+
+    private BigDecimal addOrderItems(
+        Order order,
+        List<OrderItemRequest> items,
+        Map<Long, Product> loadedProducts
+    ) {
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        for (OrderItemRequest itemReq : items) {
+            Product product = loadedProducts.get(itemReq.getProductId());
+            String normalizedSize = normalizeSize(product, itemReq.getSize());
+            String cleanOptions = itemReq.getOptions() != null && !itemReq.getOptions().isBlank()
+                ? itemReq.getOptions().trim()
+                : null;
+            BigDecimal unitPrice = resolveUnitPrice(product, normalizedSize);
+            BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(itemReq.getQuantity()));
+            totalAmount = totalAmount.add(subtotal);
+
+            OrderItem item = new OrderItem();
+            item.setProduct(product);
+            item.setProductName(product.getName());
+            item.setSize(normalizedSize);
+            item.setOptions(cleanOptions);
+            item.setUnitPrice(unitPrice);
+            item.setQuantity(itemReq.getQuantity());
+            item.setSubtotal(subtotal);
+            order.addItem(item);
+        }
+        return totalAmount;
+    }
+
+    @Transactional
+    public OrderResponse payCash(Long id, CashPaymentRequest request) {
+        Order order = findPendingPaymentOrder(id);
+        BigDecimal amountPaid = request != null ? request.getAmountPaid() : null;
+        if (amountPaid == null || amountPaid.compareTo(order.getTotalAmount()) < 0) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Amount paid must be at least " + order.getTotalAmount()
+            );
+        }
+
+        order.setPaymentMethod("CASH");
+        order.setAmountPaid(amountPaid);
+        order.setChangeAmount(amountPaid.subtract(order.getTotalAmount()));
+        LocalDateTime paidAt = LocalDateTime.now();
+        order.setStatus("PAID");
+        order.setPaidAt(paidAt);
+        order.setPrepareAfter(lunchHoldUntil(paidAt));
+        if (request != null && request.getCashierName() != null && !request.getCashierName().isBlank()) {
+            String cashierName = request.getCashierName().trim();
+            validateCashierOrBarista(cashierName);
+            order.setCashierName(cashierName);
+        }
+        return toResponse(orderRepository.save(order));
+    }
+
+    @Transactional
+    public OrderResponse payOnline(Long id, MultipartFile receipt, BigDecimal amountPaid, String cashierName) {
+        Order order = findPendingPaymentOrder(id);
+        if (receipt == null || receipt.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Receipt photo is required for online payment.");
+        }
+
+        String extension = extractSafeImageExtension(receipt);
+        String filename = "receipt-" + id + "-" + UUID.randomUUID() + "." + extension;
+
+        try {
+            Files.createDirectories(receiptsDir);
+            Path target = receiptsDir.resolve(filename).normalize();
+            if (!target.startsWith(receiptsDir)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file path.");
+            }
+            Files.copy(receipt.getInputStream(), target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to save receipt image.");
+        }
+
+        BigDecimal paid = amountPaid != null ? amountPaid : order.getTotalAmount();
+        if (paid.compareTo(order.getTotalAmount()) < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount paid cannot be less than total amount.");
+        }
+
+        order.setPaymentMethod("ONLINE");
+        order.setReceiptImageUrl("/uploads/receipts/" + filename);
+        order.setAmountPaid(paid);
+        order.setChangeAmount(paid.subtract(order.getTotalAmount()));
+        LocalDateTime paidAt = LocalDateTime.now();
+        order.setStatus("PAID");
+        order.setPaidAt(paidAt);
+        order.setPrepareAfter(lunchHoldUntil(paidAt));
+        if (cashierName != null && !cashierName.isBlank()) {
+            String trimmedName = cashierName.trim();
+            validateCashierOrBarista(trimmedName);
+            order.setCashierName(trimmedName);
+        }
+        return toResponse(orderRepository.save(order));
+    }
+
+    @Transactional
+    public OrderResponse notifyOrder(Long id, String baristaName) {
+        Order order = findOrderOrThrow(id);
+        if (!"PAID".equalsIgnoreCase(order.getStatus())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Only PAID orders can be marked ready."
+            );
+        }
+        verifyNotHeldForPreparation(order);
+        order.setStatus("READY");
+        if (baristaName != null && !baristaName.isBlank()) {
+            order.setBaristaName(baristaName.trim());
+        }
+        return toResponse(orderRepository.save(order));
+    }
+
+    @Transactional
+    public OrderResponse completeOrder(Long id, String baristaName) {
+        Order order = findOrderOrThrow(id);
+        String status = order.getStatus();
+        if (!"PAID".equalsIgnoreCase(status) && !"READY".equalsIgnoreCase(status)) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Only PAID or READY orders can be marked as completed."
+            );
+        }
+        verifyNotHeldForPreparation(order);
+        order.setStatus("COMPLETED");
+        order.setCompletedAt(LocalDateTime.now());
+        if (baristaName != null && !baristaName.isBlank()) {
+            order.setBaristaName(baristaName.trim());
+        }
+        return toResponse(orderRepository.save(order));
+    }
+
+    @Transactional
+    public OrderResponse voidOrder(Long id) {
+        Order order = findOrderOrThrow(id);
+        if ("VOIDED".equalsIgnoreCase(order.getStatus()) || "EXPIRED".equalsIgnoreCase(order.getStatus())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Order is already " + order.getStatus().toLowerCase() + "."
+            );
+        }
+
+        restoreStock(order);
+        order.setStatus("VOIDED");
+        return toResponse(orderRepository.save(order));
+    }
+
+    @Scheduled(fixedDelay = 60000)
+    @Transactional
+    public int expireStaleUnpaidOrders() {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(unpaidTimeoutMinutes);
+        List<Order> staleOrders = orderRepository.findByStatusAndCreatedAtBefore("PENDING_PAYMENT", cutoff);
+        for (Order order : staleOrders) {
+            restoreStock(order);
+            order.setStatus("EXPIRED");
+        }
+        if (!staleOrders.isEmpty()) {
+            orderRepository.saveAll(staleOrders);
+        }
+        return staleOrders.size();
+    }
+
+    public SalesSummaryResponse getSalesSummary(LocalDate date) {
+        return getSalesSummary(date, date);
+    }
+
+    public SalesSummaryResponse getSalesSummary(LocalDate startDate, LocalDate endDate) {
+        LocalDate targetEnd = endDate != null
+            ? endDate
+            : (startDate != null ? startDate : LocalDate.now());
+        LocalDate targetStart = startDate != null ? startDate : targetEnd;
+        if (targetStart.isAfter(targetEnd)) {
+            LocalDate swapped = targetStart;
+            targetStart = targetEnd;
+            targetEnd = swapped;
+        }
+        LocalDateTime start = targetStart.atStartOfDay();
+        LocalDateTime end = targetEnd.plusDays(1).atStartOfDay().minusNanos(1);
+
+        List<Order> rangeOrders = orderRepository.findByCreatedAtBetween(start, end);
+
+        int totalPaidOrders = 0;
+        int completedOrders = 0;
+        int awaitingBaristaOrders = 0;
+        int pendingPaymentOrders = 0;
+        int voidedOrExpiredOrders = 0;
+        int cashOrdersCount = 0;
+        int onlineOrdersCount = 0;
+        BigDecimal cashSalesTotal = BigDecimal.ZERO;
+        BigDecimal onlineSalesTotal = BigDecimal.ZERO;
+
+        Map<String, int[]> itemQuantities = new HashMap<>();
+        Map<String, BigDecimal> itemRevenues = new HashMap<>();
+
+        for (Order order : rangeOrders) {
+            String status = order.getStatus();
+            if ("PENDING_PAYMENT".equalsIgnoreCase(status)) {
+                pendingPaymentOrders++;
+                continue;
+            }
+            if ("VOIDED".equalsIgnoreCase(status) || "EXPIRED".equalsIgnoreCase(status)) {
+                voidedOrExpiredOrders++;
+                continue;
+            }
+            if ("PAID".equalsIgnoreCase(status) || "READY".equalsIgnoreCase(status)
+                    || "COMPLETED".equalsIgnoreCase(status)) {
+                totalPaidOrders++;
+                if ("COMPLETED".equalsIgnoreCase(status)) {
+                    completedOrders++;
+                } else if ("PAID".equalsIgnoreCase(status)) {
+                    awaitingBaristaOrders++;
+                }
+
+                if ("ONLINE".equalsIgnoreCase(order.getPaymentMethod())) {
+                    onlineOrdersCount++;
+                    onlineSalesTotal = onlineSalesTotal.add(order.getTotalAmount());
+                } else {
+                    cashOrdersCount++;
+                    cashSalesTotal = cashSalesTotal.add(order.getTotalAmount());
+                }
+
+                for (OrderItem item : order.getItems()) {
+                    String label = item.getSize() != null
+                        ? item.getProductName() + " (" + capitalize(item.getSize()) + ")"
+                        : item.getProductName();
+                    itemQuantities.computeIfAbsent(label, k -> new int[1])[0] += item.getQuantity();
+                    itemRevenues.merge(label, item.getSubtotal(), BigDecimal::add);
+                }
+            }
+        }
+
+        List<SalesSummaryResponse.TopSellingItem> topItems = itemQuantities.entrySet().stream()
+            .map(entry -> new SalesSummaryResponse.TopSellingItem(
+                entry.getKey(),
+                entry.getValue()[0],
+                itemRevenues.getOrDefault(entry.getKey(), BigDecimal.ZERO)
+            ))
+            .sorted(Comparator.comparingInt(SalesSummaryResponse.TopSellingItem::getQuantitySold).reversed())
+            .toList();
+
+        SalesSummaryResponse summary = new SalesSummaryResponse();
+        summary.setDate(targetEnd);
+        summary.setTotalPaidOrders(totalPaidOrders);
+        summary.setCompletedOrders(completedOrders);
+        summary.setAwaitingBaristaOrders(awaitingBaristaOrders);
+        summary.setPendingPaymentOrders(pendingPaymentOrders);
+        summary.setVoidedOrExpiredOrders(voidedOrExpiredOrders);
+        summary.setCashOrdersCount(cashOrdersCount);
+        summary.setCashSalesTotal(cashSalesTotal);
+        summary.setOnlineOrdersCount(onlineOrdersCount);
+        summary.setOnlineSalesTotal(onlineSalesTotal);
+        summary.setGrossSalesTotal(cashSalesTotal.add(onlineSalesTotal));
+        summary.setTopItems(topItems);
+        return summary;
+    }
+
+    private void restoreStock(Order order) {
+        for (OrderItem item : order.getItems()) {
+            Product product = item.getProduct();
+            if (!isStockTracked(product)) continue;
+            int stock = product.getStock() != null ? product.getStock() : 0;
+            product.setStock(stock + item.getQuantity());
+            productRepository.save(product);
+        }
+    }
+
+    private String normalizeSize(Product product, String rawSize) {
+        if (!Boolean.TRUE.equals(product.getCustomizable())
+            || Boolean.FALSE.equals(product.getSizeOption())) {
+            return null;
+        }
+        List<SizeOption> options = parseSizeOptions(product);
+        if (!options.isEmpty()) {
+            String requested = rawSize == null || rawSize.isBlank()
+                ? options.get(0).name
+                : rawSize.trim();
+            for (SizeOption option : options) {
+                if (option.name.equalsIgnoreCase(requested)) {
+                    return option.name;
+                }
+            }
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Size must be one of: " + options.stream()
+                    .map(option -> option.name)
+                    .toList()
+            );
+        }
+        if (rawSize == null || rawSize.isBlank()) {
+            return "REGULAR";
+        }
+        String upper = rawSize.trim().toUpperCase();
+        if (!"REGULAR".equals(upper) && !"MEDIUM".equals(upper) && !"LARGE".equals(upper)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Size must be REGULAR, MEDIUM, or LARGE.");
+        }
+        return upper;
+    }
+
+    private BigDecimal resolveUnitPrice(Product product, String size) {
+        BigDecimal base = product.getPrice();
+        if (!Boolean.TRUE.equals(product.getCustomizable()) || size == null) {
+            return base;
+        }
+        SizeOption option = findSizeOption(product, size);
+        if (option != null) {
+            BigDecimal amount;
+            try {
+                amount = option.amount.isBlank()
+                    ? BigDecimal.ZERO
+                    : new BigDecimal(option.amount);
+            } catch (NumberFormatException ex) {
+                amount = BigDecimal.ZERO;
+            }
+            if ("BASE".equals(option.mode)) {
+                return option.amount.isBlank() ? base : amount;
+            }
+            return base.add(amount);
+        }
+        if ("REGULAR".equals(size)) {
+            return base;
+        }
+        if ("MEDIUM".equals(size)) {
+            BigDecimal addon = product.getMediumAddon() != null ? product.getMediumAddon() : BigDecimal.valueOf(15);
+            return base.add(addon);
+        }
+        if ("LARGE".equals(size)) {
+            BigDecimal addon = product.getLargeAddon() != null ? product.getLargeAddon() : BigDecimal.valueOf(30);
+            return base.add(addon);
+        }
+        return base;
+    }
+
+    private List<SizeOption> parseSizeOptions(Product product) {
+        String raw = product.getSizeOptionsJson();
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        Matcher objects = SIZE_OPTION_OBJECT.matcher(raw);
+        List<SizeOption> options = new ArrayList<>();
+        while (objects.find()) {
+            String object = objects.group();
+            Matcher name = SIZE_OPTION_NAME.matcher(object);
+            if (!name.find()) continue;
+            String parsedName = unescapeJson(name.group(1)).trim();
+            if (parsedName.isBlank()) continue;
+            Matcher mode = SIZE_OPTION_MODE.matcher(object);
+            String parsedMode = mode.find()
+                ? unescapeJson(mode.group(1)).trim().toUpperCase()
+                : "ADDON";
+            Matcher amount = SIZE_OPTION_AMOUNT.matcher(object);
+            String parsedAmount = "";
+            if (amount.find()) {
+                parsedAmount = amount.group(1) != null
+                    ? unescapeJson(amount.group(1)).trim()
+                    : "";
+            }
+            options.add(new SizeOption(parsedName, parsedMode, parsedAmount));
+        }
+        return options;
+    }
+
+    private SizeOption findSizeOption(Product product, String size) {
+        for (SizeOption option : parseSizeOptions(product)) {
+            if (option.name.equalsIgnoreCase(size == null ? "" : size.trim())) {
+                return option;
+            }
+        }
+        return null;
+    }
+
+    private String unescapeJson(String value) {
+        if (value == null) return "";
+        return value
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
+            .replace("\\n", "\n")
+            .replace("\\r", "\r")
+            .replace("\\t", "\t");
+    }
+
+    private static class SizeOption {
+        private final String name;
+        private final String mode;
+        private final String amount;
+
+        private SizeOption(String name, String mode, String amount) {
+            this.name = name;
+            this.mode = mode;
+            this.amount = amount;
+        }
+    }
+
+    private String capitalize(String value) {
+        if (value == null || value.isEmpty()) return "";
+        String lower = value.toLowerCase();
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+    }
+
+    private LocalDateTime lunchHoldUntil(LocalDateTime time) {
+        LocalTime localTime = time.toLocalTime();
+        if (!localTime.isBefore(LUNCH_START) && localTime.isBefore(LUNCH_END)) {
+            return time.toLocalDate().atTime(LUNCH_END);
+        }
+        return null;
+    }
+
+    private void validateCashierOrBarista(String staffName) {
+        boolean valid =
+            staffShiftRepository.existsByStaffNameIgnoreCaseAndRole(staffName, "CASHIER") ||
+            staffShiftRepository.existsByStaffNameIgnoreCaseAndRole(staffName, "BARISTA");
+        if (!valid) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Name must match a Cashier or Barista staff member."
+            );
+        }
+    }
+
+    private void verifyNotHeldForPreparation(Order order) {
+        if (order.getPrepareAfter() != null
+            && LocalDateTime.now().isBefore(order.getPrepareAfter())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "This order is held until 1:00 PM during lunch break."
+            );
+        }
+    }
+
+    private Order findOrderOrThrow(Long id) {
+        return orderRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found: " + id));
+    }
+
+    private Order findPendingPaymentOrder(Long id) {
+        Order order = findOrderOrThrow(id);
+        if (!"PENDING_PAYMENT".equalsIgnoreCase(order.getStatus())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Order is not awaiting payment (current status: " + order.getStatus() + ")."
+            );
+        }
+        return order;
+    }
+
+    private String extractSafeImageExtension(MultipartFile file) {
+        String contentType = file.getContentType();
+        if (contentType == null || !contentType.toLowerCase().startsWith("image/")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded file must be an image.");
+        }
+        String originalName = file.getOriginalFilename();
+        if (originalName != null && originalName.contains(".")) {
+            String ext = originalName.substring(originalName.lastIndexOf('.') + 1).toLowerCase();
+            if (ALLOWED_EXTENSIONS.contains(ext)) {
+                return ext;
+            }
+        }
+        return "jpg";
+    }
+
+    private String generateOrderNumber(LocalDateTime now) {
+        int suffix = ThreadLocalRandom.current().nextInt(100, 1000);
+        return "ORD-" + ORDER_NUM_TIME.format(now) + "-" + suffix;
+    }
+
+    public OrderResponse toResponse(Order order) {
+        List<OrderItemResponse> itemResponses = order.getItems().stream()
+            .map(item -> new OrderItemResponse(
+                item.getId(),
+                item.getProduct().getId(),
+                item.getProductName(),
+                item.getSize(),
+                item.getOptions(),
+                item.getUnitPrice(),
+                item.getQuantity(),
+                item.getSubtotal()
+            ))
+            .toList();
+
+        return new OrderResponse(
+            order.getId(),
+            order.getOrderNumber(),
+            order.getCustomerName(),
+            order.getCreatedAt(),
+            order.getPaidAt(),
+            order.getPrepareAfter(),
+            order.getCompletedAt(),
+            order.getCashierName(),
+            order.getBaristaName(),
+            order.getTotalAmount(),
+            order.getAmountPaid(),
+            order.getChangeAmount(),
+            order.getPaymentMethod(),
+            order.getOrderType(),
+            order.getOrderSource(),
+            order.getReceiptImageUrl(),
+            order.getStatus(),
+            itemResponses
+        );
+    }
+}
+
+

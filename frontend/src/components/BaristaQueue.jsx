@@ -1,0 +1,490 @@
+import { useEffect, useState } from "react";
+import { posApi } from "../api/posApi";
+import {
+  formatStaffOnDuty,
+  getTodayIso,
+  isLunchBreakAt,
+  isOrderHeldForLunch,
+  isRoleCover,
+  isRoleOvertime,
+} from "../utils/staffStatus";
+
+const formatMoney = (value) => `₱${Number(value || 0).toFixed(2)}`;
+
+const isToday = (value) => {
+  if (!value) return false;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return false;
+  const today = new Date();
+  return (
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate()
+  );
+};
+
+const isWalkIn = (order) =>
+  order.orderSource === "COUNTER_SALE" ||
+  (!order.orderSource &&
+    String(order.customerName || "").toUpperCase() === "WALK-IN");
+
+const getOrderTypeLabel = (order) =>
+  isWalkIn(order) ? "Walk-in Order" : "Online Order";
+
+export default function BaristaQueue({ orders, onRefresh }) {
+  const [completingId, setCompletingId] = useState(null);
+  const [notifyingId, setNotifyingId] = useState(null);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [error, setError] = useState("");
+  const [baristaName, setBaristaName] = useState("");
+  const [staffOnDuty, setStaffOnDuty] = useState("");
+  const [baristaOvertime, setBaristaOvertime] = useState(false);
+  const [baristaCover, setBaristaCover] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      onRefresh(true);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [onRefresh]);
+
+  useEffect(() => {
+    if (!selectedOrder) return;
+    const updated = orders.find((order) => order.id === selectedOrder.id);
+    if (updated) setSelectedOrder(updated);
+  }, [orders, selectedOrder?.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const syncActiveBarista = async () => {
+      try {
+        const today = getTodayIso();
+        const [active, shifts, attendance] = await Promise.all([
+          posApi.getActiveShifts(),
+          posApi.getShifts(today),
+          posApi.getAttendance(today),
+        ]);
+        if (cancelled) return;
+        const name = active?.BARISTA || active?.CASHIER || "";
+        setBaristaName(name);
+        setStaffOnDuty(formatStaffOnDuty(active));
+        setBaristaOvertime(
+          isRoleOvertime("BARISTA", name, shifts || [], attendance || [])
+        );
+        setBaristaCover(
+          isRoleCover("BARISTA", name, shifts || [], attendance || [])
+        );
+      } catch {
+        if (!cancelled) {
+          setBaristaName("");
+          setStaffOnDuty("");
+          setBaristaOvertime(false);
+          setBaristaCover(false);
+        }
+      }
+    };
+    syncActiveBarista();
+    const timer = setInterval(syncActiveBarista, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const paidOrders = [...orders]
+    .filter((o) => o.status === "PAID" || o.status === "READY")
+    .sort(
+      (a, b) =>
+        new Date(a.paidAt || a.createdAt) - new Date(b.paidAt || b.createdAt)
+    );
+
+  const awaitingPayment = [...orders]
+    .filter((o) => o.status === "PENDING_PAYMENT")
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+
+  const recentlyCompleted = orders
+    .filter(
+      (o) =>
+        o.status === "COMPLETED" && isToday(o.completedAt || o.createdAt)
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.completedAt || b.createdAt) -
+        new Date(a.completedAt || a.createdAt)
+    )
+    .slice(0, 6);
+
+  const lunchBreak = isLunchBreakAt(new Date(now));
+  const canPrepare = Boolean(baristaName) || lunchBreak;
+  const isHeld = (order) => isOrderHeldForLunch(order, now);
+  const selectedHeld = selectedOrder ? isHeld(selectedOrder) : false;
+
+  const handleNotify = async (id) => {
+    if (!canPrepare) {
+      setError("No barista is timed in.");
+      return;
+    }
+    if (isHeld(orders.find((order) => order.id === id))) {
+      setError("Orders are held until 1:00 PM during lunch break.");
+      return;
+    }
+    setNotifyingId(id);
+    setError("");
+    try {
+      await posApi.notifyOrder(id, baristaName);
+      await onRefresh(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setNotifyingId(null);
+    }
+  };
+
+  const handleComplete = async (id) => {
+    if (!canPrepare) {
+      setError("No barista is timed in.");
+      return;
+    }
+    if (isHeld(orders.find((order) => order.id === id))) {
+      setError("Orders are held until 1:00 PM during lunch break.");
+      return;
+    }
+    setCompletingId(id);
+    setError("");
+    try {
+      await posApi.completeOrder(id, baristaName);
+      await onRefresh(false);
+      setSelectedOrder(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCompletingId(null);
+    }
+  };
+
+  return (
+    <div className="barista-wrap">
+      {error && <div className="alert error">{error}</div>}
+
+      <div className="staff-field staff-field-standalone">
+        <div className="field">
+          <span>Staff/s on Duty</span>
+          <div
+            className={`input staff-status${
+              staffOnDuty
+                ? baristaOvertime
+                  ? " overtime"
+                  : baristaCover
+                    ? " cover"
+                    : " active"
+                : " inactive"
+            }`}
+          >
+            {staffOnDuty
+              ? baristaOvertime
+                ? `${staffOnDuty} — Overtime`
+                : baristaCover
+                  ? `${staffOnDuty} — Cover Shift`
+                  : staffOnDuty
+              : lunchBreak
+              ? "Lunch Break — No Staff Timed In"
+              : "No Staff Timed In"}
+          </div>
+        </div>
+      </div>
+
+      <section>
+        <div className="section-heading">
+          <h2>Active Orders ({paidOrders.length})</h2>
+          <span className="muted">
+            Notify the customer when ready, then mark the order completed.
+          </span>
+        </div>
+
+        {paidOrders.length === 0 ? (
+          <div className="panel empty-state">
+            <p>No paid orders in the barista queue right now.</p>
+          </div>
+        ) : (
+          <div className="barista-grid">
+            {paidOrders.map((order) => (
+              <article
+                key={order.id}
+                className="panel barista-card barista-card-clickable"
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedOrder(order)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedOrder(order);
+                  }
+                }}
+              >
+                <div className="barista-card-head">
+                  <div>
+                    <span className="muted">Customer Name</span>
+                    <h3 className="customer-callout">{order.customerName}</h3>
+                    <span className="order-type-label">
+                      Order Type: <strong>{getOrderTypeLabel(order)}</strong>
+                    </span>
+                  </div>
+                  <span
+                    className={`badge ${
+                      isHeld(order)
+                        ? "warning"
+                        : order.status === "READY"
+                        ? "success"
+                        : "info"
+                    }`}
+                  >
+                    {isHeld(order) ? "HELD UNTIL 1 PM" : order.status}
+                  </span>
+                </div>
+
+                <p className="muted">
+                  {order.orderNumber} • Paid{" "}
+                  {order.paidAt
+                    ? new Date(order.paidAt).toLocaleTimeString()
+                    : ""}
+                </p>
+
+                <ul className="barista-items">
+                  {order.items.map((item) => (
+                    <li key={item.id}>
+                      <span className="qty-chip">{item.quantity}×</span>
+                      <div className="barista-item-text">
+                        <strong>
+                          {item.productName}
+                          {item.size ? ` (${item.size})` : ""}
+                        </strong>
+                        {item.options && (
+                          <span className="item-options">{item.options}</span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <span className="muted barista-card-hint">
+                  {isHeld(order)
+                    ? "Preparation resumes at 1:00 PM"
+                    : "Tap to view details & mark completed"}
+                </span>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {awaitingPayment.length > 0 && (
+        <section>
+          <div className="section-heading">
+            <h2>Incoming — Awaiting Counter Payment ({awaitingPayment.length})</h2>
+            <span className="muted">
+              Finalized by customers; moves to Ready to Prepare once Cashier
+              marks Paid.
+            </span>
+          </div>
+          <div className="barista-grid">
+            {awaitingPayment.map((order) => (
+              <article
+                key={order.id}
+                className="panel barista-card awaiting-card barista-card-clickable"
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedOrder(order)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedOrder(order);
+                  }
+                }}
+              >
+                <div className="barista-card-head">
+                  <div>
+                    <span className="muted">Customer Name</span>
+                    <h3 className="customer-callout">{order.customerName}</h3>
+                  </div>
+                  <span className="badge warning">PENDING PAYMENT</span>
+                </div>
+                <p className="muted">
+                  {order.orderNumber} • {order.paymentMethod}
+                </p>
+                <ul className="barista-items">
+                  {order.items.map((item) => (
+                    <li key={item.id}>
+                      <span className="qty-chip">{item.quantity}×</span>
+                      <div className="barista-item-text">
+                        <strong>
+                          {item.productName}
+                          {item.size ? ` (${item.size})` : ""}
+                        </strong>
+                        {item.options && (
+                          <span className="item-options">{item.options}</span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {recentlyCompleted.length > 0 && (
+        <section className="panel">
+          <h2>Recently Completed</h2>
+          <div className="completed-list">
+            {recentlyCompleted.map((order) => (
+              <div
+                key={order.id}
+                className="completed-row completed-row-clickable"
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedOrder(order)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedOrder(order);
+                  }
+                }}
+              >
+                <div>
+                  <strong>{order.customerName}</strong>{" "}
+                  <span className="muted">({order.orderNumber})</span>
+                </div>
+                <span className="badge success">COMPLETED</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {selectedOrder && (
+        <div className="modal-backdrop" onClick={() => setSelectedOrder(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{selectedOrder.customerName}</h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setSelectedOrder(null)}
+              >
+                Close
+              </button>
+            </div>
+
+            <p className="muted">
+              {selectedOrder.orderNumber} •{" "}
+              {selectedOrder.orderType === "TAKE_OUT" ? "Take Out" : "Dine In"} •{" "}
+              {selectedOrder.paymentMethod}
+            </p>
+
+            <div className="receipt-lines">
+              {selectedOrder.items.map((item) => (
+                <div key={item.id} className="summary-row">
+                  <div>
+                    <span>
+                      {item.productName}
+                      {item.size ? ` (${item.size})` : ""} × {item.quantity}
+                    </span>
+                    {item.options && (
+                      <div className="item-options">{item.options}</div>
+                    )}
+                  </div>
+                  <span>{formatMoney(item.subtotal)}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="summary-row total">
+              <span>Total</span>
+              <span>{formatMoney(selectedOrder.totalAmount)}</span>
+            </div>
+
+            {selectedHeld && (
+              <div className="alert info">
+                Held for lunch break. Preparation resumes at 1:00 PM.
+              </div>
+            )}
+
+            {selectedOrder.status === "PAID" ||
+            selectedOrder.status === "READY" ? (
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setSelectedOrder(null)}
+                >
+                  Close
+                </button>
+                {selectedOrder.status === "PAID" && !isWalkIn(selectedOrder) && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => handleNotify(selectedOrder.id)}
+                    disabled={
+                      !canPrepare ||
+                      selectedHeld ||
+                      notifyingId === selectedOrder.id
+                    }
+                    title={
+                      selectedHeld
+                        ? "Held until 1:00 PM"
+                        : !canPrepare
+                        ? "No barista timed in"
+                        : ""
+                    }
+                  >
+                    {notifyingId === selectedOrder.id
+                      ? "Notifying..."
+                      : "Notify Customer"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  onClick={() => handleComplete(selectedOrder.id)}
+                  disabled={
+                    !canPrepare ||
+                    selectedHeld ||
+                    completingId === selectedOrder.id
+                  }
+                  title={
+                    selectedHeld
+                      ? "Held until 1:00 PM"
+                      : !canPrepare
+                      ? "No barista timed in"
+                      : ""
+                  }
+                >
+                  {completingId === selectedOrder.id
+                    ? "Completing..."
+                    : "Mark Completed"}
+                </button>
+              </div>
+            ) : (
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-block"
+                  onClick={() => setSelectedOrder(null)}
+                >
+                  Close
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

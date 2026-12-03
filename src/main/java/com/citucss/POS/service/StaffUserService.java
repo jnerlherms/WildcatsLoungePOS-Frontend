@@ -1,0 +1,295 @@
+package com.citucss.POS.service;
+
+import com.citucss.POS.dto.StaffUserLoginRequest;
+import com.citucss.POS.dto.StaffUserResponse;
+import com.citucss.POS.entity.StaffUser;
+import com.citucss.POS.repository.StaffUserRepository;
+import jakarta.annotation.PostConstruct;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class StaffUserService {
+    public static final String DEFAULT_PIN = "1234";
+    private static final LocalTime OPENING_TIME = LocalTime.of(8, 0);
+    private static final LocalTime CLOSING_TIME = LocalTime.of(19, 0);
+    private static final String HASH_PREFIX = "PBKDF2$";
+    private static final String HASH_ALGORITHM = "PBKDF2WithHmacSHA256";
+    private static final int ITERATIONS = 120000;
+    private static final int KEY_LENGTH = 256;
+    private static final int SALT_BYTES = 16;
+
+    private final StaffUserRepository staffUserRepository;
+    private final JdbcTemplate jdbcTemplate;
+    private final SecureRandom secureRandom = new SecureRandom();
+
+    public StaffUserService(StaffUserRepository staffUserRepository, JdbcTemplate jdbcTemplate) {
+        this.staffUserRepository = staffUserRepository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @PostConstruct
+    public void preparePinStorage() {
+        jdbcTemplate.execute("ALTER TABLE staff_users MODIFY COLUMN role VARCHAR(255) NOT NULL");
+        jdbcTemplate.execute("ALTER TABLE staff_users MODIFY COLUMN pin VARCHAR(255) NOT NULL");
+        mergeDuplicateUsers();
+        migrateLegacyPins();
+        addNameUniqueConstraint();
+    }
+
+    @Transactional
+    public void mergeDuplicateUsers() {
+        Map<String, StaffUser> usersByName = new LinkedHashMap<>();
+        List<StaffUser> duplicates = new ArrayList<>();
+
+        for (StaffUser user : staffUserRepository.findAll()) {
+            String key = String.valueOf(user.getName()).trim().toLowerCase(Locale.ROOT);
+            StaffUser primary = usersByName.get(key);
+            if (primary == null) {
+                usersByName.put(key, user);
+                continue;
+            }
+            addRoles(primary, user.getRole());
+            if (isHashed(user.getPin()) && !isHashed(primary.getPin())) {
+                primary.setPin(user.getPin());
+            }
+            duplicates.add(user);
+        }
+
+        duplicates.forEach(staffUserRepository::delete);
+        usersByName.values().forEach(staffUserRepository::save);
+    }
+
+    @Transactional
+    public void migrateLegacyPins() {
+        for (StaffUser user : staffUserRepository.findAll()) {
+            String stored = user.getPin();
+            if (stored == null || isHashed(stored) || !stored.matches("\\d{4}")) {
+                continue;
+            }
+            user.setPin(hashPin(stored));
+            staffUserRepository.save(user);
+        }
+    }
+
+    private void addNameUniqueConstraint() {
+        Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.statistics " +
+                "WHERE table_schema = DATABASE() AND table_name = 'staff_users' " +
+                "AND index_name = 'uk_staff_users_name'",
+            Integer.class
+        );
+        if (count != null && count == 0) {
+            jdbcTemplate.execute("ALTER TABLE staff_users ADD CONSTRAINT uk_staff_users_name UNIQUE (name)");
+        }
+    }
+
+    @Transactional
+    public StaffUserResponse login(StaffUserLoginRequest request) {
+        String name = normalizeName(request != null ? request.getName() : null);
+        String rawRole = request != null ? request.getRole() : null;
+        String pin = normalizePin(request != null ? request.getPin() : null);
+
+        if (rawRole == null || rawRole.trim().isEmpty()) {
+            StaffUser user = staffUserRepository.findByNameIgnoreCase(name)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid staff name or PIN."));
+            if (!pinMatches(pin, user)) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid staff name or PIN.");
+            }
+            LocalTime now = LocalTime.now();
+            if (!hasRole(user, "MANAGER")
+                && (now.isBefore(OPENING_TIME) || !now.isBefore(CLOSING_TIME))) {
+                throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Cafe is open from 8:00 AM to 7:00 PM."
+                );
+            }
+            return toResponse(user);
+        }
+
+        String role = normalizeRole(rawRole);
+        StaffUser user = staffUserRepository.findByNameIgnoreCase(name)
+            .orElseGet(() -> createDefaultUser(name, role));
+        if (!hasRole(user, role)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Role is not assigned to this staff.");
+        }
+        if (!pinMatches(pin, user)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid PIN.");
+        }
+        return toResponse(user);
+    }
+
+    @Transactional
+    public StaffUser getOrCreateForRoster(String name, String role) {
+        String normalizedName = normalizeName(name);
+        String normalizedRole = normalizeRole(role);
+        StaffUser user = staffUserRepository.findByNameIgnoreCase(normalizedName)
+            .orElseGet(() -> createDefaultUser(normalizedName, normalizedRole));
+        ensureRole(user, normalizedRole);
+        return user;
+    }
+
+    @Transactional
+    public void verifyPin(String name, String role, String pin) {
+        String normalizedName = normalizeName(name);
+        String normalizedRole = normalizeRole(role);
+        String normalizedPin = normalizePin(pin);
+        StaffUser user = staffUserRepository.findByNameIgnoreCase(normalizedName)
+            .orElseGet(() -> createDefaultUser(normalizedName, normalizedRole));
+        if (!pinMatches(normalizedPin, user)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid PIN.");
+        }
+        ensureRole(user, normalizedRole);
+    }
+
+    private StaffUser createDefaultUser(String name, String role) {
+        StaffUser user = new StaffUser();
+        user.setName(name);
+        user.setRole(role);
+        user.setPin(hashPin(DEFAULT_PIN));
+        return staffUserRepository.save(user);
+    }
+
+    private StaffUserResponse toResponse(StaffUser user) {
+        return new StaffUserResponse(user.getId(), user.getName(), user.getRole());
+    }
+
+    private void ensureRole(StaffUser user, String role) {
+        String before = user.getRole();
+        addRoles(user, role);
+        if (before == null || !before.equals(user.getRole())) {
+            staffUserRepository.save(user);
+        }
+    }
+
+    private void addRoles(StaffUser user, String roles) {
+        Set<String> merged = new LinkedHashSet<>(splitRoles(user.getRole()));
+        merged.addAll(splitRoles(roles));
+        user.setRole(String.join(",", merged));
+    }
+
+    private List<String> splitRoles(String roles) {
+        if (roles == null || roles.trim().isEmpty()) {
+            return List.of();
+        }
+        return Arrays.stream(roles.split(","))
+            .map(role -> role.trim().toUpperCase(Locale.ROOT))
+            .filter(role -> !role.isEmpty())
+            .toList();
+    }
+
+    private boolean hasRole(StaffUser user, String role) {
+        return splitRoles(user.getRole()).contains(role.trim().toUpperCase(Locale.ROOT));
+    }
+
+    private String normalizeName(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name is required.");
+        }
+        return name.trim();
+    }
+
+    private String normalizeRole(String role) {
+        if (role == null || role.trim().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Role is required.");
+        }
+        String normalized = role.trim().toUpperCase(Locale.ROOT);
+        if (!"CASHIER".equals(normalized) && !"BARISTA".equals(normalized) && !"MANAGER".equals(normalized)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role.");
+        }
+        return normalized;
+    }
+
+    private String normalizePin(String pin) {
+        if (pin == null || !pin.trim().matches("\\d{4}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "PIN must be 4 digits.");
+        }
+        return pin.trim();
+    }
+
+    private boolean pinMatches(String rawPin, StaffUser user) {
+        String stored = user.getPin();
+        if (stored == null) {
+            return false;
+        }
+        if (!isHashed(stored)) {
+            if (!stored.equals(rawPin)) {
+                return false;
+            }
+            user.setPin(hashPin(rawPin));
+            staffUserRepository.save(user);
+            return true;
+        }
+        return verifyHash(rawPin, stored);
+    }
+
+    private boolean isHashed(String stored) {
+        return stored != null && stored.startsWith(HASH_PREFIX);
+    }
+
+    private String hashPin(String pin) {
+        byte[] salt = new byte[SALT_BYTES];
+        secureRandom.nextBytes(salt);
+        try {
+            byte[] hash = deriveKey(pin, salt, ITERATIONS, KEY_LENGTH);
+            return HASH_PREFIX + ITERATIONS + "$" + encode(salt) + "$" + encode(hash);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Unable to hash PIN.", e);
+        }
+    }
+
+    private boolean verifyHash(String rawPin, String stored) {
+        String[] parts = stored.split("\\$");
+        if (parts.length != 4) {
+            return false;
+        }
+        try {
+            int iterations = Integer.parseInt(parts[1]);
+            byte[] salt = Base64.getDecoder().decode(parts[2]);
+            byte[] expected = Base64.getDecoder().decode(parts[3]);
+            byte[] actual = deriveKey(rawPin, salt, iterations, expected.length * 8);
+            return MessageDigest.isEqual(expected, actual);
+        } catch (IllegalArgumentException | GeneralSecurityException e) {
+            return false;
+        }
+    }
+
+    private byte[] deriveKey(String pin, byte[] salt, int iterations, int keyLength)
+            throws GeneralSecurityException {
+        PBEKeySpec spec = new PBEKeySpec(
+            pin.toCharArray(),
+            salt,
+            iterations,
+            keyLength
+        );
+        try {
+            return SecretKeyFactory.getInstance(HASH_ALGORITHM)
+                .generateSecret(spec)
+                .getEncoded();
+        } finally {
+            spec.clearPassword();
+        }
+    }
+
+    private String encode(byte[] value) {
+        return Base64.getEncoder().encodeToString(value);
+    }
+}
