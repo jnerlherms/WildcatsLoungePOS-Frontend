@@ -470,13 +470,6 @@ public class StaffScheduleService {
         return toAttendanceResponse(attendanceRepository.save(attendance));
     }
 
-    @Transactional
-    public void deleteAttendance(Long id) {
-        StaffAttendance attendance = attendanceRepository.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attendance record not found."));
-        attendanceRepository.delete(attendance);
-    }
-
     private void autoClockOutAfterSevenPm(LocalDate date, LocalTime now) {
         LocalTime autoOut = LocalTime.of(19, 0);
         if (date == null || !date.equals(LocalDate.now()) || now.isBefore(autoOut)) {
