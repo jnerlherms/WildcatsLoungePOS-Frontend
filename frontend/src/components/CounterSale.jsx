@@ -10,6 +10,70 @@ import {
 
 const formatMoney = (value) => `₱${Number(value || 0).toFixed(2)}`;
 
+const getSizeOptions = (product) => {
+  if (!product?.customizable || product.sizeOption === false) return [];
+  if (product.sizeOptionsJson) {
+    try {
+      const parsed = JSON.parse(product.sizeOptionsJson);
+      if (Array.isArray(parsed)) {
+        const options = parsed
+          .filter((option) => option && String(option.name || "").trim())
+          .map((option) => ({
+            name: String(option.name).trim(),
+            mode: option.mode === "BASE" ? "BASE" : "ADDON",
+            amount: option.amount == null ? "" : String(option.amount),
+          }));
+        if (options.length > 0) return options;
+      }
+    } catch {}
+  }
+  return [
+    { name: "REGULAR", mode: "BASE", amount: "" },
+    {
+      name: "MEDIUM",
+      mode: "ADDON",
+      amount: String(product.mediumAddon ?? 15),
+    },
+    {
+      name: "LARGE",
+      mode: "ADDON",
+      amount: String(product.largeAddon ?? 30),
+    },
+  ];
+};
+
+const getTemperatureOptions = (product) => {
+  if (!product?.customizable || product.temperatureOption === false) return [];
+  if (product.temperatureOptionsJson) {
+    try {
+      const parsed = JSON.parse(product.temperatureOptionsJson);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((opt) => String(opt || "").trim()).filter(Boolean);
+      }
+    } catch {}
+  }
+  return ["Iced", "Hot"];
+};
+
+const getSweetnessOptions = (product) => {
+  if (!product?.customizable || product.sweetnessOption === false) return [];
+  if (product.sweetnessOptionsJson) {
+    try {
+      const parsed = JSON.parse(product.sweetnessOptionsJson);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed
+          .map((opt) => {
+            const trimmed = String(opt || "").trim();
+            if (!trimmed) return "";
+            return /^\d+(\.\d+)?$/.test(trimmed) ? `${trimmed}%` : trimmed;
+          })
+          .filter(Boolean);
+      }
+    } catch {}
+  }
+  return ["100% Sugar", "75% Sugar", "50% Sugar", "0% Sugar"];
+};
+
 const requiresBarista = (product) => {
   const type = product.category?.categoryType;
   if (type) return String(type).toUpperCase() !== "PASTRY";
@@ -44,6 +108,12 @@ export default function CounterSale({ products, categories, onRefresh }) {
   const [selectedCategory, setSelectedCategory] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [now, setNow] = useState(Date.now());
+
+  const [customizingProduct, setCustomizingProduct] = useState(null);
+  const [selectedSize, setSelectedSize] = useState(null);
+  const [selectedTemp, setSelectedTemp] = useState("Hot");
+  const [selectedSugar, setSelectedSugar] = useState("100% Sugar");
+  const [customNotes, setCustomNotes] = useState("");
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
@@ -127,6 +197,54 @@ export default function CounterSale({ products, categories, onRefresh }) {
     [cart]
   );
 
+  const computeUnitPrice = (product, size) => {
+    const base = Number(product.price || 0);
+    if (!product?.customizable || !size) return base;
+    const option = getSizeOptions(product).find(
+      (item) => item.name.toLowerCase() === String(size).toLowerCase()
+    );
+    if (!option) return base;
+    const amount = Number(option.amount || 0);
+    if (option.mode === "BASE") {
+      return option.amount === "" ? base : amount;
+    }
+    return base + amount;
+  };
+
+  const addLineToCart = (product, size, options) => {
+    const currentTotalQty = cartQuantity(product.id);
+    if (currentTotalQty >= product.stock) {
+      setError(`Only ${product.stock} left in stock for ${product.name}.`);
+      return;
+    }
+
+    const unitPrice = computeUnitPrice(product, size);
+    const lineKey = `${product.id}|${size || ""}|${options || ""}`;
+    setError("");
+
+    setCart((prev) => {
+      const existing = prev.find((item) => item.lineKey === lineKey);
+      if (existing) {
+        return prev.map((item) =>
+          item.lineKey === lineKey
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
+        );
+      }
+      return [
+        ...prev,
+        {
+          lineKey,
+          product,
+          size,
+          options,
+          unitPrice,
+          quantity: 1,
+        },
+      ];
+    });
+  };
+
   const addProduct = (product) => {
     if (product.stock <= 0) return;
     if (cartQuantity(product.id) >= product.stock) {
@@ -134,25 +252,42 @@ export default function CounterSale({ products, categories, onRefresh }) {
       return;
     }
     setError("");
-    setCart((prev) => {
-      const existing = prev.find(
-        (item) => String(item.product.id) === String(product.id)
+    if (product.customizable) {
+      setCustomizingProduct(product);
+      setSelectedSize(
+        product.sizeOption !== false
+          ? getSizeOptions(product)[0]?.name ?? null
+          : null
       );
-      if (existing) {
-        return prev.map((item) =>
-          item === existing ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...prev, { product, quantity: 1 }];
-    });
+      setSelectedTemp(getTemperatureOptions(product)[0] ?? "Hot");
+      setSelectedSugar(getSweetnessOptions(product)[0] ?? "100%");
+      setCustomNotes("");
+      return;
+    }
+    addLineToCart(product, null, null);
   };
 
-  const changeQuantity = (productId, delta) => {
+  const handleConfirmCustomDrink = (e) => {
+    e.preventDefault();
+    if (!customizingProduct) return;
+    const parts = [];
+    if (customizingProduct.temperatureOption !== false) parts.push(selectedTemp);
+    if (customizingProduct.sweetnessOption !== false) parts.push(selectedSugar);
+    if (customNotes.trim()) parts.push(customNotes.trim());
+    addLineToCart(
+      customizingProduct,
+      customizingProduct.sizeOption !== false ? selectedSize : null,
+      parts.length ? parts.join(" • ") : null
+    );
+    setCustomizingProduct(null);
+  };
+
+  const changeQuantity = (lineKey, delta) => {
     setError("");
     setCart((prev) =>
       prev
         .map((item) =>
-          String(item.product.id) === String(productId)
+          item.lineKey === lineKey
             ? { ...item, quantity: item.quantity + delta }
             : item
         )
@@ -161,7 +296,7 @@ export default function CounterSale({ products, categories, onRefresh }) {
   };
 
   const total = cart.reduce(
-    (sum, item) => sum + Number(item.product.price || 0) * item.quantity,
+    (sum, item) => sum + Number(item.unitPrice || item.product.price || 0) * item.quantity,
     0
   );
   const parsedCash = Number(cashAmount || 0);
@@ -208,6 +343,8 @@ export default function CounterSale({ products, categories, onRefresh }) {
         items: cart.map((item) => ({
           productId: item.product.id,
           quantity: item.quantity,
+          size: item.size || null,
+          options: item.options || null,
         })),
       });
       const savedOrders = Array.isArray(saved) ? saved : [saved];
@@ -420,18 +557,23 @@ export default function CounterSale({ products, categories, onRefresh }) {
               <p className="muted center">Tap items to add them here.</p>
             ) : (
               cart.map((item) => (
-                <div key={item.product.id} className="cart-row">
+                <div key={item.lineKey || item.product.id} className="cart-row">
                   <div className="cart-row-info">
                     <strong>{item.product.name}</strong>
+                    {(item.size || item.options) && (
+                      <span className="muted" style={{ fontSize: "0.8rem" }}>
+                        {[item.size, item.options].filter(Boolean).join(" • ")}
+                      </span>
+                    )}
                     <span className="muted">
-                      {formatMoney(item.product.price)} × {item.quantity}
+                      {formatMoney(item.unitPrice || item.product.price)} × {item.quantity}
                     </span>
                   </div>
                   <div className="cart-row-actions">
                     <button
                       type="button"
                       className="qty-btn"
-                      onClick={() => changeQuantity(item.product.id, -1)}
+                      onClick={() => changeQuantity(item.lineKey, -1)}
                     >
                       −
                     </button>
@@ -439,17 +581,17 @@ export default function CounterSale({ products, categories, onRefresh }) {
                     <button
                       type="button"
                       className="qty-btn"
-                      onClick={() => changeQuantity(item.product.id, 1)}
+                      onClick={() => changeQuantity(item.lineKey, 1)}
                     >
                       +
                     </button>
                     <span className="line-total">
-                      {formatMoney(item.product.price * item.quantity)}
+                      {formatMoney((item.unitPrice || item.product.price) * item.quantity)}
                     </span>
                     <button
                       type="button"
                       className="remove-btn"
-                      onClick={() => changeQuantity(item.product.id, -item.quantity)}
+                      onClick={() => changeQuantity(item.lineKey, -item.quantity)}
                       title="Remove item"
                     >
                       ×
@@ -540,6 +682,130 @@ export default function CounterSale({ products, categories, onRefresh }) {
           </div>
         </aside>
       </div>
+
+      {customizingProduct && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setCustomizingProduct(null)}
+        >
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Customize {customizingProduct.name}</h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setCustomizingProduct(null)}
+              >
+                Cancel
+              </button>
+            </div>
+
+            <form className="stack-form" onSubmit={handleConfirmCustomDrink}>
+              {customizingProduct.sizeOption !== false && (
+                <div className="field">
+                  <span>Size</span>
+                  <div className="option-grid">
+                    {getSizeOptions(customizingProduct).map((opt) => (
+                      <button
+                        key={opt.name}
+                        type="button"
+                        className={`option-btn ${
+                          selectedSize === opt.name ? "active" : ""
+                        }`}
+                        onClick={() => setSelectedSize(opt.name)}
+                      >
+                        <strong>{opt.name}</strong>
+                        <span>
+                          {opt.mode === "BASE"
+                            ? opt.amount === ""
+                              ? "Base"
+                              : formatMoney(opt.amount)
+                            : `+${formatMoney(opt.amount || 0)}`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {customizingProduct.temperatureOption !== false && (
+                <div className="field">
+                  <span>Temperature</span>
+                  <div
+                    className="option-grid"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.max(
+                        1,
+                        getTemperatureOptions(customizingProduct).length
+                      )}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {getTemperatureOptions(customizingProduct).map((temp) => (
+                      <button
+                        key={temp}
+                        type="button"
+                        className={`option-btn ${
+                          selectedTemp === temp ? "active" : ""
+                        }`}
+                        onClick={() => setSelectedTemp(temp)}
+                      >
+                        <strong>{temp}</strong>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {customizingProduct.sweetnessOption !== false && (
+                <div className="field">
+                  <span>Sweetness</span>
+                  <div
+                    className="option-grid"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.min(
+                        4,
+                        Math.max(
+                          1,
+                          getSweetnessOptions(customizingProduct).length
+                        )
+                      )}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {getSweetnessOptions(customizingProduct).map((sugar) => (
+                      <button
+                        key={sugar}
+                        type="button"
+                        className={`option-btn ${
+                          selectedSugar === sugar ? "active" : ""
+                        }`}
+                        onClick={() => setSelectedSugar(sugar)}
+                      >
+                        <strong>{sugar.replace(" Sugar", "")}</strong>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <label className="field">
+                <span>Notes (optional)</span>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="e.g. Less ice, oat milk"
+                  value={customNotes}
+                  onChange={(e) => setCustomNotes(e.target.value)}
+                />
+              </label>
+
+              <button type="submit" className="btn btn-primary btn-block">
+                Add to Order —{" "}
+                {formatMoney(computeUnitPrice(customizingProduct, selectedSize))}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

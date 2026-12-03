@@ -120,6 +120,12 @@ export default function AttendancePanel() {
     [records, role]
   );
 
+  useEffect(() => {
+    if (activeRecord?.staffName) {
+      setStaffName(activeRecord.staffName);
+    }
+  }, [activeRecord]);
+
   const activeOvertime = useMemo(
     () =>
       activeRecord
@@ -308,7 +314,8 @@ export default function AttendancePanel() {
 
   const selectRole = (nextRole) => {
     setRole(nextRole);
-    setStaffName(localStorage.getItem(`pos_${nextRole.toLowerCase()}_name`) || "");
+    const active = records.find((record) => record.role === nextRole && !record.timeOut);
+    setStaffName(active?.staffName || localStorage.getItem(`pos_${nextRole.toLowerCase()}_name`) || "");
     setPin("");
     setPinError(false);
     setError("");
@@ -466,18 +473,12 @@ export default function AttendancePanel() {
                 <input
                   type="text"
                   className="input"
-                  list={activeRecord ? undefined : "attendance-staff-options"}
                   placeholder="e.g. Anna"
                   value={staffName}
                   onChange={handleStaffNameChange}
                   disabled={!!activeRecord}
                   readOnly={!!activeRecord}
                 />
-                <datalist id="attendance-staff-options">
-                  {staffOptions.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
               </label>
               <label className="field">
                 <span>{roleLabel(role)} PIN</span>

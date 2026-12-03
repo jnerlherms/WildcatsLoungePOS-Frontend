@@ -31,8 +31,32 @@ export default function AttendanceOverride() {
   const [dutyBarista, setDutyBarista] = useState("");
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [error, setErrorState] = useState("");
+  const [errorKey, setErrorKey] = useState(0);
+  const [notice, setNoticeState] = useState("");
+  const [noticeKey, setNoticeKey] = useState(0);
+
+  const setError = (message) => {
+    setErrorState(message);
+    if (message) setErrorKey((v) => v + 1);
+  };
+
+  const setNotice = (message) => {
+    setNoticeState(message);
+    if (message) setNoticeKey((v) => v + 1);
+  };
+
+  useEffect(() => {
+    if (!error) return undefined;
+    const timer = setTimeout(() => setError(""), 4000);
+    return () => clearTimeout(timer);
+  }, [error, errorKey]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(timer);
+  }, [notice, noticeKey]);
 
   const [staffName, setStaffName] = useState("");
   const [timeIn, setTimeIn] = useState(getNowTime);
@@ -275,8 +299,34 @@ export default function AttendanceOverride() {
           )}
         </div>
 
-        {error && <div className="alert error">{error}</div>}
-        {notice && <div className="alert success">{notice}</div>}
+        {error && (
+          <div key={`err-${errorKey}`} className="attendance-notification" role="alert">
+            <span>{error}</span>
+            <button
+              type="button"
+              className="attendance-notification-close"
+              aria-label="Dismiss notification"
+              onClick={() => setError("")}
+            >
+              ×
+            </button>
+            <span className="attendance-notification-line" />
+          </div>
+        )}
+        {notice && (
+          <div key={`notice-${noticeKey}`} className="attendance-notification success" role="status">
+            <span>{notice}</span>
+            <button
+              type="button"
+              className="attendance-notification-close"
+              aria-label="Dismiss notification"
+              onClick={() => setNotice("")}
+            >
+              ×
+            </button>
+            <span className="attendance-notification-line" />
+          </div>
+        )}
 
         <div className="stack-form">
           <div className="field">

@@ -203,18 +203,22 @@ public class StaffScheduleService {
         autoClockOutAfterSevenPm(today, now);
         boolean hasOverrides = today.equals(dutyOverrideDate);
         Map<String, String> active = new LinkedHashMap<>();
-        active.put(
-            "CASHIER",
-            hasOverrides && dutyOverrides.containsKey("CASHIER")
-                ? dutyOverrides.get("CASHIER")
-                : findActiveName(today, now, "CASHIER")
-        );
-        active.put(
-            "BARISTA",
-            hasOverrides && dutyOverrides.containsKey("BARISTA")
-                ? dutyOverrides.get("BARISTA")
-                : findActiveName(today, now, "BARISTA")
-        );
+        for (String role : List.of("CASHIER", "BARISTA")) {
+            String overrideName = hasOverrides ? dutyOverrides.get(role) : null;
+            if (overrideName != null && !overrideName.isBlank()) {
+                StaffAttendance openAttendance = attendanceRepository
+                    .findFirstByAttendanceDateAndRoleAndTimeOutIsNullOrderByTimeInDesc(today, role);
+                if (openAttendance != null && sameName(openAttendance.getStaffName(), overrideName)) {
+                    active.put(role, overrideName);
+                } else {
+                    dutyOverrides.remove(role);
+                    active.put(role, findActiveName(today, now, role));
+                }
+            } else {
+                active.put(role, findActiveName(today, now, role));
+            }
+        }
+        active.entrySet().removeIf(entry -> entry.getValue() == null || entry.getValue().isBlank());
         return active;
     }
 
@@ -366,7 +370,11 @@ public class StaffScheduleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Time out must be after time in.");
         }
         open.setTimeOut(now);
-        return toAttendanceResponse(attendanceRepository.save(open));
+        StaffAttendance saved = attendanceRepository.save(open);
+        if (today.equals(dutyOverrideDate) && sameName(dutyOverrides.get(role), saved.getStaffName())) {
+            dutyOverrides.remove(role);
+        }
+        return toAttendanceResponse(saved);
     }
 
     @Transactional
@@ -436,7 +444,11 @@ public class StaffScheduleService {
         }
         open.setTimeOut(timeOut);
         open.setOverridden(true);
-        return toAttendanceResponse(attendanceRepository.save(open));
+        StaffAttendance saved = attendanceRepository.save(open);
+        if (saved.getAttendanceDate().equals(dutyOverrideDate) && sameName(dutyOverrides.get(saved.getRole()), saved.getStaffName())) {
+            dutyOverrides.remove(saved.getRole());
+        }
+        return toAttendanceResponse(saved);
     }
 
     @Transactional
@@ -508,9 +520,6 @@ public class StaffScheduleService {
             .orElse("");
         if (!roleName.isEmpty()) {
             return roleName;
-        }
-        if (open.size() == 1 && !open.get(0).getTimeIn().isAfter(time)) {
-            return open.get(0).getStaffName();
         }
         return "";
     }

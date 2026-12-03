@@ -158,207 +158,205 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
 
   return (
     <div className="manager-wrap">
-      {!manager && (
-        <div className="modal-backdrop">
-          <div className="modal modal-compact" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>Manager Login</h3>
-            </div>
-            {authError && <div className="alert error">{authError}</div>}
-            <form className="stack-form" onSubmit={handleManagerLogin}>
-              <label className="field">
-                <span>Manager Name</span>
-                <input
-                  className="input"
-                  value={managerName}
-                  onChange={(e) => setManagerName(e.target.value)}
-                  placeholder="Manager name"
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Manager PIN</span>
-                <input
-                  key={pinShake}
-                  type="text"
-                  autoComplete="off"
-                  data-lpignore="true"
-                  className={`input pin-masked${pinError ? " pin-input-error pin-shake" : ""}`}
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={managerPin}
-                  onChange={(e) => { setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4)); if (pinError) { setPinError(false); setAuthError(""); } }}
-                  placeholder="4-digit PIN"
-                  required
-                />
-                <span className="field-note">Default PIN is 1234.</span>
-              </label>
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => window.history.back()}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Login
-                </button>
-              </div>
-            </form>
+      {manager && (
+        <div className="section-heading">
+          <div>
+            <h2>Manager Dashboard</h2>
+            <span className="muted">
+              {`Logged in as ${manager.name}`}
+            </span>
           </div>
-        </div>
-      )}
-
-      <div className="section-heading">
-        <div>
-          <h2>Manager Dashboard</h2>
-          <span className="muted">
-            {manager ? `Logged in as ${manager.name}` : "Manager login required"}
-          </span>
-        </div>
-        <div className="inline-actions">
-          {manager && (
+          <div className="inline-actions">
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-danger btn-sm"
               onClick={() => setShowLogoutConfirm(true)}
             >
               Logout
             </button>
-          )}
-        </div>
-      </div>
-
-      {showLogoutConfirm && manager && (
-        <div className="modal-backdrop">
-          <div className="modal modal-compact" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>Confirm Logout</h3>
-            </div>
-            <p className="muted">Are you sure you want to log out of the manager dashboard?</p>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setShowLogoutConfirm(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => {
-                  setShowLogoutConfirm(false);
-                  handleManagerLogout();
-                }}
-              >
-                Logout
-              </button>
-            </div>
           </div>
         </div>
       )}
 
-      {manager && pendingVoidCount > 0 && (
-        <div className="alert error void-pending-banner" role="alert">
-          <span>
-            There {pendingVoidCount === 1 ? "is" : "are"} {pendingVoidCount}{" "}
-            pending void {pendingVoidCount === 1 ? "ticket" : "tickets"} awaiting
-            review.
-          </span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => setTab("void-tickets")}
-          >
-            Review Now
-          </button>
-        </div>
-      )}
-
-      {manager && (
+      {!manager ? (
+        <section className="panel" style={{ maxWidth: 440, margin: "2rem auto", padding: "2rem" }}>
+          <h2 style={{ marginBottom: "0.5rem" }}>Manager Login</h2>
+          <p className="muted" style={{ marginBottom: "1.5rem" }}>
+            Please enter your manager name and 4-digit PIN to access management tools.
+          </p>
+          {authError && <div className="alert error" style={{ marginBottom: "1rem" }}>{authError}</div>}
+          <form className="stack-form" onSubmit={handleManagerLogin}>
+            <label className="field">
+              <span>Manager Name</span>
+              <input
+                className="input"
+                value={managerName}
+                onChange={(e) => setManagerName(e.target.value)}
+                placeholder="Manager name"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>Manager PIN</span>
+              <input
+                key={pinShake}
+                type="text"
+                autoComplete="off"
+                data-lpignore="true"
+                className={`input pin-masked${pinError ? " pin-input-error pin-shake" : ""}`}
+                inputMode="numeric"
+                maxLength={4}
+                value={managerPin}
+                onChange={(e) => { setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4)); if (pinError) { setPinError(false); setAuthError(""); } }}
+                placeholder="4-digit PIN"
+                required
+              />
+              <span className="field-note">Default PIN is 1234.</span>
+            </label>
+            <div style={{ display: "flex", gap: "1rem", marginTop: "1rem" }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ flex: 1 }}
+                onClick={() => window.history.back()}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                Login
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : (
         <>
-          <div className="subnav">
-        <button
-          type="button"
-          className={`pill ${tab === "summary" ? "active" : ""}`}
-          onClick={() => setTab("summary")}
-        >
-          Sales Summary
-        </button>
-        <button
-          type="button"
-          className={`pill ${tab === "staff-summary" ? "active" : ""}`}
-          onClick={() => setTab("staff-summary")}
-        >
-          Staff Summary
-        </button>
-        <button
-          type="button"
-          className={`pill ${tab === "attendance-history" ? "active" : ""}`}
-          onClick={() => setTab("attendance-history")}
-        >
-          Time In / Out History
-        </button>
-        <button
-          type="button"
-          className={`pill ${tab === "schedule" ? "active" : ""}`}
-          onClick={() => setTab("schedule")}
-        >
-          Staff Schedule
-        </button>
-        <button
-          type="button"
-          className={`pill ${tab === "products" ? "active" : ""}`}
-          onClick={() => setTab("products")}
-        >
-          Products ({products.length})
-        </button>
-        <button
-          type="button"
-          className={`pill ${tab === "categories" ? "active" : ""}`}
-          onClick={() => setTab("categories")}
-        >
-          Categories ({categories.length})
-        </button>
-        <button
-          type="button"
-          className={`pill ${tab === "void-tickets" ? "active" : ""}`}
-          onClick={() => setTab("void-tickets")}
-        >
-          Void Tickets ({pendingVoidCount})
-        </button>
-        <button
-          type="button"
-          className={`pill ${tab === "override" ? "active" : ""}`}
-          onClick={() => setTab("override")}
-        >
-          Override
-        </button>
-      </div>
+          {showLogoutConfirm && (
+            <div className="modal-backdrop">
+              <div className="modal modal-compact" onClick={(e) => e.stopPropagation()}>
+                <div className="modal-header">
+                  <h3>Confirm Logout</h3>
+                </div>
+                <p className="muted">Are you sure you want to log out of the manager dashboard?</p>
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => setShowLogoutConfirm(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={() => {
+                      setShowLogoutConfirm(false);
+                      handleManagerLogout();
+                    }}
+                  >
+                    Logout
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
-      {tab === "summary" && <SalesSummaryPanel />}
-      {tab === "staff-summary" && <StaffSummary />}
-      {tab === "attendance-history" && <AttendanceHistory />}
-      {tab === "schedule" && <StaffSchedule canEdit />}
-      {tab === "products" && (
-        <ProductManager
-          products={products}
-          categories={categories}
-          onRefresh={onRefresh}
-        />
-      )}
-      {tab === "categories" && (
-        <CategoryManager categories={categories} onRefresh={onRefresh} />
-      )}
-      {tab === "void-tickets" && (
-        <VoidTickets
-          onRefresh={onRefresh}
-          onTicketsChange={refreshPendingVoidCount}
-        />
-      )}
-      {tab === "override" && <AttendanceOverride />}
+          {pendingVoidCount > 0 && (
+            <div className="alert error void-pending-banner" role="alert">
+              <span>
+                There {pendingVoidCount === 1 ? "is" : "are"} {pendingVoidCount}{" "}
+                pending void {pendingVoidCount === 1 ? "ticket" : "tickets"} awaiting
+                review.
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setTab("void-tickets")}
+              >
+                Review Now
+              </button>
+            </div>
+          )}
+
+          <div className="subnav">
+            <button
+              type="button"
+              className={`pill ${tab === "summary" ? "active" : ""}`}
+              onClick={() => setTab("summary")}
+            >
+              Sales Summary
+            </button>
+            <button
+              type="button"
+              className={`pill ${tab === "staff-summary" ? "active" : ""}`}
+              onClick={() => setTab("staff-summary")}
+            >
+              Staff Summary
+            </button>
+            <button
+              type="button"
+              className={`pill ${tab === "attendance-history" ? "active" : ""}`}
+              onClick={() => setTab("attendance-history")}
+            >
+              Time In / Out History
+            </button>
+            <button
+              type="button"
+              className={`pill ${tab === "schedule" ? "active" : ""}`}
+              onClick={() => setTab("schedule")}
+            >
+              Staff Schedule
+            </button>
+            <button
+              type="button"
+              className={`pill ${tab === "products" ? "active" : ""}`}
+              onClick={() => setTab("products")}
+            >
+              Products ({products.length})
+            </button>
+            <button
+              type="button"
+              className={`pill ${tab === "categories" ? "active" : ""}`}
+              onClick={() => setTab("categories")}
+            >
+              Categories ({categories.length})
+            </button>
+            <button
+              type="button"
+              className={`pill ${tab === "void-tickets" ? "active" : ""}`}
+              onClick={() => setTab("void-tickets")}
+            >
+              Void Tickets ({pendingVoidCount})
+            </button>
+            <button
+              type="button"
+              className={`pill ${tab === "override" ? "active" : ""}`}
+              onClick={() => setTab("override")}
+            >
+              Override
+            </button>
+          </div>
+
+          {tab === "summary" && <SalesSummaryPanel />}
+          {tab === "staff-summary" && <StaffSummary />}
+          {tab === "attendance-history" && <AttendanceHistory />}
+          {tab === "schedule" && <StaffSchedule canEdit />}
+          {tab === "products" && (
+            <ProductManager
+              products={products}
+              categories={categories}
+              onRefresh={onRefresh}
+            />
+          )}
+          {tab === "categories" && (
+            <CategoryManager categories={categories} onRefresh={onRefresh} />
+          )}
+          {tab === "void-tickets" && (
+            <VoidTickets
+              onRefresh={onRefresh}
+              onTicketsChange={refreshPendingVoidCount}
+            />
+          )}
+          {tab === "override" && <AttendanceOverride />}
         </>
       )}
     </div>

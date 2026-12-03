@@ -346,6 +346,8 @@ h3,
   cursor: pointer;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
   gap: 0.65rem;
   transition: border-color 0.16s, transform 0.14s, box-shadow 0.16s, background 0.16s;
   position: relative;
@@ -396,8 +398,15 @@ h3,
   font-size: 0.95rem;
 }
 
-.product-meta,
+.product-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .product-footer {
+  margin-top: auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1399,6 +1408,25 @@ textarea.input {
   background: var(--crimson);
   transform-origin: left;
   animation: attendance-notification-life 4s linear forwards;
+}
+
+.attendance-notification.success {
+  border-color: #15803d;
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.attendance-notification.success .attendance-notification-close {
+  border: 1px solid rgb(21 128 61 / 28%);
+  background: rgb(21 128 61 / 14%);
+}
+
+.attendance-notification.success .attendance-notification-close:hover {
+  background: rgb(21 128 61 / 24%);
+}
+
+.attendance-notification.success .attendance-notification-line {
+  background: #15803d;
 }
 
 @keyframes attendance-notification-in {
