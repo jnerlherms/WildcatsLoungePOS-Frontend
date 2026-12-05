@@ -1670,8 +1670,8 @@ textarea.input {
 .pending-grid,
 .barista-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 1.15rem;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1.25rem;
 }
 
 .pending-card,
@@ -3267,6 +3267,17 @@ textarea.input {
 }
 
 @media (max-width: 900px) {
+  .pending-grid,
+  .barista-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pending-card,
+  .barista-card {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
   .app-body {
     flex-direction: column;
   }
