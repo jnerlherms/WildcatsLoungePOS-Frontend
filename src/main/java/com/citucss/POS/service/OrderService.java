@@ -51,7 +51,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class OrderService {
 
-    private static final DateTimeFormatter ORDER_NUM_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+    private static final DateTimeFormatter ORDER_NUM_TIME = DateTimeFormatter.ofPattern("yyddMM-HHmmss");
     private static final LocalTime LUNCH_START = LocalTime.of(12, 0);
     private static final LocalTime LUNCH_END = LocalTime.of(13, 0);
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of("png", "jpg", "jpeg", "webp", "gif");
@@ -830,8 +830,8 @@ public class OrderService {
     }
 
     private String generateOrderNumber(LocalDateTime now) {
-        int suffix = ThreadLocalRandom.current().nextInt(100, 1000);
-        return "ORD-" + ORDER_NUM_TIME.format(now) + "-" + suffix;
+        int suffix = ThreadLocalRandom.current().nextInt(10, 100);
+        return "O" + ORDER_NUM_TIME.format(now) + "-" + suffix;
     }
 
     public OrderResponse toResponse(Order order) {

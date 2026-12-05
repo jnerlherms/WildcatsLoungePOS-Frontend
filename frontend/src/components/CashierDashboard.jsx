@@ -163,9 +163,12 @@ function PendingOrderCard({ order, onUpdated, staff1 }) {
     }
   };
 
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
   const handleVoid = async () => {
     setBusy(true);
     setError("");
+    setConfirmCancel(false);
     try {
       await posApi.voidOrder(order.id);
       await onUpdated();
@@ -292,7 +295,7 @@ function PendingOrderCard({ order, onUpdated, staff1 }) {
             <button
               type="button"
               className="btn btn-danger"
-              onClick={handleVoid}
+              onClick={() => setConfirmCancel(true)}
               disabled={busy}
             >
               Cancel Order
@@ -336,13 +339,50 @@ function PendingOrderCard({ order, onUpdated, staff1 }) {
             <button
               type="button"
               className="btn btn-danger"
-              onClick={handleVoid}
+              onClick={() => setConfirmCancel(true)}
               disabled={busy}
             >
               Cancel Order
             </button>
           </div>
         </form>
+      )}
+
+      {confirmCancel && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setConfirmCancel(false)}
+        >
+          <div
+            className="modal modal-compact"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3>Confirm Cancel Order</h3>
+            </div>
+            <p className="muted">
+              Are you sure you want to cancel order <strong>{order.orderNumber}</strong> ({order.customerName})? This action will void the order.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setConfirmCancel(false)}
+                disabled={busy}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={handleVoid}
+                disabled={busy}
+              >
+                {busy ? "Cancelling..." : "Yes, Cancel Order"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </article>
   );
@@ -870,7 +910,7 @@ export default function CashierDashboard({
       {subTab === "summary" && <SalesSummaryPanel canPickDate={false} />}
 
       {subTab === "orders" && (
-        <OrderHistory onRefresh={() => { onRefresh(false); setOrderRefreshToken((v) => v + 1); }} refreshToken={orderRefreshToken} />
+        <OrderHistory onRefresh={() => { onRefresh(false); setOrderRefreshToken((v) => v + 1); }} refreshToken={orderRefreshToken} todayOnly={true} />
       )}
 
     </div>

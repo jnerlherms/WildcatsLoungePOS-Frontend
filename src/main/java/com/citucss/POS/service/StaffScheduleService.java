@@ -30,6 +30,11 @@ public class StaffScheduleService {
     private static final String STAFF_1_SLOT = "staff1";
     private static final String STAFF_2_SLOT = "staff2";
 
+    // The attendance table stores whole seconds, so a time captured just before
+    // the next second can round up to one second in the future. Allow a small
+    // grace window so a record created "now" is visible immediately.
+    private static final long TIME_ROUNDING_GRACE_SECONDS = 1;
+
     private final StaffShiftRepository shiftRepository;
     private final StaffAttendanceRepository attendanceRepository;
     private final StaffUserService staffUserService;
@@ -152,6 +157,10 @@ public class StaffScheduleService {
         return left != null && right != null && left.trim().equalsIgnoreCase(right.trim());
     }
 
+    private static LocalTime nowToSecond() {
+        return LocalTime.now().withNano(0);
+    }
+
     @Transactional
     public List<StaffShiftResponse> loadMockSchedule() {
         shiftRepository.deleteAll();
@@ -179,7 +188,7 @@ public class StaffScheduleService {
         List<StaffAttendance> openRecords = attendanceRepository
             .findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(today)
             .stream()
-            .filter(record -> !record.getTimeIn().isAfter(now))
+            .filter(record -> !record.getTimeIn().isAfter(now.plusSeconds(TIME_ROUNDING_GRACE_SECONDS)))
             .toList();
 
         Map<String, String> active = new LinkedHashMap<>();
@@ -225,11 +234,7 @@ public class StaffScheduleService {
         }
         boolean timedIn = openRecords.stream()
             .anyMatch(record -> sameName(record.getStaffName(), name));
-        if (!timedIn) {
-            dutyOverrides.remove(slot);
-            return null;
-        }
-        return name;
+        return timedIn ? name : null;
     }
 
     public Map<String, String> getDutyOverrides() {
@@ -247,7 +252,7 @@ public class StaffScheduleService {
         boolean clearStaff2
     ) {
         LocalDate today = LocalDate.now();
-        LocalTime now = LocalTime.now();
+        LocalTime now = nowToSecond();
         if (!today.equals(dutyOverrideDate)) {
             dutyOverrides.clear();
             dutyOverrideDate = today;
@@ -374,7 +379,7 @@ public class StaffScheduleService {
         validateAttendanceRequest(request);
         String staffName = request.getStaffName().trim();
         LocalDate today = LocalDate.now();
-        LocalTime now = LocalTime.now();
+        LocalTime now = nowToSecond();
         autoClockOutAfterSevenPm(today, now);
         validateRosterStaff(staffName);
         staffUserService.verifyPin(staffName, request.getPin());
@@ -406,7 +411,7 @@ public class StaffScheduleService {
     public StaffAttendanceResponse clockOut(StaffAttendanceRequest request) {
         validateAttendanceRequest(request);
         LocalDate today = LocalDate.now();
-        LocalTime now = LocalTime.now();
+        LocalTime now = nowToSecond();
         String requestedName = request.getStaffName().trim();
 
         StaffAttendance open = findOpenAttendance(today, requestedName);
@@ -420,10 +425,10 @@ public class StaffScheduleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name does not match active staff.");
         }
         staffUserService.verifyPin(open.getStaffName(), request.getPin());
-        if (now.isBefore(open.getTimeIn())) {
+        if (now.plusSeconds(TIME_ROUNDING_GRACE_SECONDS).isBefore(open.getTimeIn())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Time out must be after time in.");
         }
-        open.setTimeOut(now);
+        open.setTimeOut(now.isBefore(open.getTimeIn()) ? open.getTimeIn() : now);
         StaffAttendance saved = attendanceRepository.save(open);
         removeDutyOverridesFor(saved);
         return toAttendanceResponse(saved);
@@ -462,7 +467,7 @@ public class StaffScheduleService {
         }
         String staffName = request.getStaffName().trim();
         LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
-        LocalTime timeIn = request.getTimeIn() != null ? request.getTimeIn() : LocalTime.now();
+        LocalTime timeIn = request.getTimeIn() != null ? request.getTimeIn() : nowToSecond();
         LocalTime timeOut = request.getTimeOut();
         if (timeOut != null && timeOut.isBefore(timeIn)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Time out must be after time in.");
@@ -486,6 +491,7 @@ public class StaffScheduleService {
     public void deleteAttendance(Long id) {
         StaffAttendance attendance = attendanceRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attendance record not found."));
+        removeDutyOverridesFor(attendance);
         attendanceRepository.delete(attendance);
     }
 
@@ -494,7 +500,7 @@ public class StaffScheduleService {
         if (request == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Override request is required.");
         }
-        LocalTime timeOut = request.getTimeOut() != null ? request.getTimeOut() : LocalTime.now();
+        LocalTime timeOut = request.getTimeOut() != null ? request.getTimeOut() : nowToSecond();
         StaffAttendance open;
         if (request.getId() != null) {
             open = attendanceRepository.findById(request.getId())
@@ -522,10 +528,10 @@ public class StaffScheduleService {
                 );
             }
         }
-        if (timeOut.isBefore(open.getTimeIn())) {
+        if (timeOut.plusSeconds(TIME_ROUNDING_GRACE_SECONDS).isBefore(open.getTimeIn())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Time out must be after time in.");
         }
-        open.setTimeOut(timeOut);
+        open.setTimeOut(timeOut.isBefore(open.getTimeIn()) ? open.getTimeIn() : timeOut);
         open.setOverridden(true);
         StaffAttendance saved = attendanceRepository.save(open);
         removeDutyOverridesFor(saved);

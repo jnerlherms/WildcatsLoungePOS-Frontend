@@ -77,6 +77,13 @@ export default function App() {
     resolveViewFromPath(window.location.pathname)
   );
   const [cashierSubTab, setCashierSubTab] = useState(resolveCashierSubTab);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try {
+      return localStorage.getItem("pos_sidebar_open") !== "0";
+    } catch {
+      return true;
+    }
+  });
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -158,6 +165,14 @@ export default function App() {
     if (currentUrl !== view.path) {
       window.history.pushState({}, "", view.path);
     }
+  };
+
+  const toggleSidebar = () => {
+    setSidebarOpen((v) => {
+      const next = !v;
+      try { localStorage.setItem('pos_sidebar_open', next ? '1' : '0'); } catch {}
+      return next;
+    });
   };
 
   const openMenuQr = () => {
@@ -363,14 +378,24 @@ export default function App() {
       const isActive =
         activeView === view.id &&
         !(view.id === "cashier" && cashierSubTab === "qr");
+      const shortLabel = {
+        "cashier": "Cash",
+        "barista": "Queue",
+        "attendance": "Time",
+        "walk-in": "Walk",
+        "schedule": "Sched",
+        "manager": "Mgr",
+      }[view.id] || view.label.slice(0, 4);
       return (
         <button
           key={view.id}
           type="button"
           className={`nav-tab ${isActive ? "active" : ""}`}
+          data-short={shortLabel}
+          title={view.label}
           onClick={() => navigateStaffView(view)}
         >
-          <span>{view.label}</span>
+          <span className="nav-label">{view.label}</span>
           {view.id === "manager" ? (
             pendingVoidCount > 0 && (
               <span className="tab-count manager-count">{pendingVoidCount}</span>
@@ -534,48 +559,54 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark" aria-hidden="true">
-            
-              </div>
-          <div>
-            <h1>{isCustomerMenu ? "Wildcats Lounge Menu" : "Wildcats Lounge POS"}</h1>
-            <span className="subtitle">
-              {isCustomerMenu
-                ? "Freshly brewed - Pay at the counter"
-                : "QR Order - Counter Pay - Order Queue"}
-            </span>
+      {isCustomerMenu && (
+        <header className="topbar">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true"></div>
+            <div>
+              <h1>Wildcats Lounge Menu</h1>
+              <span className="subtitle">Freshly brewed - Pay at the counter</span>
+            </div>
           </div>
-        </div>
-
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          {!isCustomerMenu && staffSession && (
-            <>
-              <span className="muted">{staffSession.name}</span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={handleStaffLogout}>
-                Logout
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => loadAll(false)}
-            disabled={loading}
-          >
-            {loading ? "Syncing..." : "Sync Now"}
-          </button>
-        </div>
-      </header>
+        </header>
+      )}
 
       {connectionError && (
         <div className="alert error banner">{connectionError}</div>
       )}
 
-      <div className="app-body">
+      <div className={`app-body${!isCustomerMenu ? " staff-layout" : ""}${!isCustomerMenu && !sidebarOpen ? " sidebar-hidden" : ""}`}>
         {!isCustomerMenu && (
-          <aside className="sidebar">
+          <aside className={`sidebar${sidebarOpen ? "" : " is-hidden"}`} aria-hidden={!sidebarOpen}>
+            <div className="sidebar-inner">
+            <div className="sidebar-header">
+              <div className="brand">
+                <button
+                  type="button"
+                  className="brand-mark sidebar-menu-toggle"
+                  onClick={toggleSidebar}
+                  aria-label="Collapse Navigation Menu"
+                  data-tooltip="Collapse Navigation Menu"
+                >
+                  <span
+                    className="material-symbols-outlined menu-arrow menu-arrow-desktop"
+                    aria-hidden="true"
+                  >
+                    chevron_left
+                  </span>
+                  <span
+                    className="material-symbols-outlined menu-arrow menu-arrow-mobile"
+                    aria-hidden="true"
+                  >
+                    expand_less
+                  </span>
+                </button>
+                <div>
+                  <h1>Wildcats Lounge POS</h1>
+                  <span className="subtitle">Order - Pay - Queue</span>
+                </div>
+              </div>
+            </div>
             <div className="side-nav-label">Orders</div>
             <nav className="side-nav side-nav-qr" aria-label="Orders">
               <button
@@ -585,9 +616,11 @@ export default function App() {
                     ? "active"
                     : ""
                 }`}
+                data-short="QR"
+                title="Online QR Order"
                 onClick={openMenuQr}
               >
-                Online QR Order
+                <span className="nav-label">Online QR Order</span>
               </button>
               {renderNavButtons(WALK_IN_VIEWS)}
             </nav>
@@ -599,7 +632,39 @@ export default function App() {
             <nav className="side-nav" aria-label="Management">
               {renderNavButtons(MANAGEMENT_VIEWS)}
             </nav>
+            <div className="sidebar-footer">
+              <span className="sidebar-staff-name">
+                Logged in as <strong>{staffSession?.name}</strong>
+              </span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={handleStaffLogout}>
+                Logout
+              </button>
+            </div>
+            </div>
           </aside>
+        )}
+
+        {!isCustomerMenu && !sidebarOpen && (
+          <button
+            type="button"
+            className="brand-mark sidebar-menu-toggle sidebar-menu-float"
+            onClick={toggleSidebar}
+            aria-label="Open Navigation Menu"
+            data-tooltip="Open Navigation Menu"
+          >
+            <span
+              className="material-symbols-outlined menu-arrow menu-arrow-desktop"
+              aria-hidden="true"
+            >
+              chevron_right
+            </span>
+            <span
+              className="material-symbols-outlined menu-arrow menu-arrow-mobile"
+              aria-hidden="true"
+            >
+              expand_more
+            </span>
+          </button>
         )}
 
         <main className="main-content">

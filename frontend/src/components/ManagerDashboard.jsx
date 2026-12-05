@@ -7,7 +7,7 @@ import StaffSchedule from "./StaffSchedule";
 import StaffSummary from "./StaffSummary";
 import AttendanceHistory from "./AttendanceHistory";
 import AttendanceOverride from "./AttendanceOverride";
-import VoidTickets from "./VoidTickets";
+import OrderHistory from "./OrderHistory";
 
 export default function ManagerDashboard({ products, categories, onRefresh }) {
   const [tab, setTab] = useState("summary");
@@ -175,7 +175,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
           <div className="inline-actions">
             <button
               type="button"
-              className="btn btn-danger btn-sm"
+              className="btn btn-danger btn-sm manager-logout-btn"
               onClick={() => setShowLogoutConfirm(true)}
             >
               Logout
@@ -253,7 +253,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
                   </button>
                   <button
                     type="button"
-                    className="btn btn-danger"
+                    className="btn btn-danger manager-logout-btn"
                     onClick={() => {
                       setShowLogoutConfirm(false);
                       handleManagerLogout();
@@ -297,6 +297,13 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
               onClick={() => setTab("staff-summary")}
             >
               Staff Summary
+            </button>
+            <button
+              type="button"
+              className={`pill ${tab === "orders" ? "active" : ""}`}
+              onClick={() => setTab("orders")}
+            >
+              All Orders
             </button>
             <button
               type="button"
@@ -344,6 +351,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
 
           {tab === "summary" && <SalesSummaryPanel />}
           {tab === "staff-summary" && <StaffSummary />}
+          {tab === "orders" && <OrderHistory todayOnly={false} />}
           {tab === "attendance-history" && <AttendanceHistory />}
           {tab === "schedule" && <StaffSchedule canEdit />}
           {tab === "products" && (

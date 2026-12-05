@@ -3,8 +3,16 @@ import { BACKEND_BASE, posApi } from "../api/posApi";
 
 const formatMoney = (value) => "\u20B1" + Number(value || 0).toFixed(2);
 
-const formatDateTime = (value) =>
-  value ? new Date(value).toLocaleString() : "-";
+const formatDateTime = (value) => {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  const dd = String(date.getDate()).padStart(2, "0");
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const yy = String(date.getFullYear()).slice(-2);
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return `${dd}/${mm}/${yy} ${time}`;
+};
 
 const badgeForStatus = (status) => {
   if (status === "COMPLETED" || status === "READY") return "success";
@@ -13,7 +21,7 @@ const badgeForStatus = (status) => {
   return "danger";
 };
 
-export default function OrderHistory({ onRefresh, refreshToken = 0 }) {
+export default function OrderHistory({ onRefresh, refreshToken = 0, todayOnly = false }) {
   const [orders, setOrders] = useState([]);
   const [totalItems, setTotalItems] = useState(0);
   const [page, setPage] = useState(0);
@@ -43,16 +51,29 @@ export default function OrderHistory({ onRefresh, refreshToken = 0 }) {
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await posApi.getOrdersPage(page, visibleCount);
-      setOrders(data?.items || []);
-      setTotalItems(data?.totalItems || 0);
+      if (todayOnly) {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const data = await posApi.getOrderDashboard(todayIso);
+        const allOrders = [
+          ...(data?.pendingOrders || []),
+          ...(data?.activeOrders || []),
+          ...(data?.completedOrders || []),
+        ];
+        allOrders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        setOrders(allOrders);
+        setTotalItems(allOrders.length);
+      } else {
+        const data = await posApi.getOrdersPage(page, visibleCount);
+        setOrders(data?.items || []);
+        setTotalItems(data?.totalItems || 0);
+      }
       setError("");
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [page, visibleCount]);
+  }, [page, visibleCount, todayOnly]);
 
   useEffect(() => {
     loadOrders();
