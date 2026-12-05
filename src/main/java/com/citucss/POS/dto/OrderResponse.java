@@ -12,8 +12,8 @@ public class OrderResponse {
     private LocalDateTime paidAt;
     private LocalDateTime prepareAfter;
     private LocalDateTime completedAt;
-    private String cashierName;
-    private String baristaName;
+    private String staff1;
+    private String staff2;
     private BigDecimal totalAmount;
     private BigDecimal amountPaid;
     private BigDecimal changeAmount;
@@ -35,8 +35,8 @@ public class OrderResponse {
         LocalDateTime paidAt,
         LocalDateTime prepareAfter,
         LocalDateTime completedAt,
-        String cashierName,
-        String baristaName,
+        String staff1,
+        String staff2,
         BigDecimal totalAmount,
         BigDecimal amountPaid,
         BigDecimal changeAmount,
@@ -54,8 +54,8 @@ public class OrderResponse {
         this.paidAt = paidAt;
         this.prepareAfter = prepareAfter;
         this.completedAt = completedAt;
-        this.cashierName = cashierName;
-        this.baristaName = baristaName;
+        this.staff1 = staff1;
+        this.staff2 = staff2;
         this.totalAmount = totalAmount;
         this.amountPaid = amountPaid;
         this.changeAmount = changeAmount;
@@ -123,20 +123,20 @@ public class OrderResponse {
         this.completedAt = completedAt;
     }
 
-    public String getCashierName() {
-        return cashierName;
+    public String getStaff1() {
+        return staff1;
     }
 
-    public void setCashierName(String cashierName) {
-        this.cashierName = cashierName;
+    public void setStaff1(String staff1) {
+        this.staff1 = staff1;
     }
 
-    public String getBaristaName() {
-        return baristaName;
+    public String getStaff2() {
+        return staff2;
     }
 
-    public void setBaristaName(String baristaName) {
-        this.baristaName = baristaName;
+    public void setStaff2(String staff2) {
+        this.staff2 = staff2;
     }
 
     public BigDecimal getTotalAmount() {

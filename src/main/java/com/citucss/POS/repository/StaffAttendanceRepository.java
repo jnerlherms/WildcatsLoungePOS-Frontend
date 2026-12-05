@@ -13,14 +13,5 @@ public interface StaffAttendanceRepository extends JpaRepository<StaffAttendance
         LocalDate endDate
     );
 
-    List<StaffAttendance> findByAttendanceDateAndRoleOrderByTimeInAsc(LocalDate attendanceDate, String role);
-
     List<StaffAttendance> findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(LocalDate attendanceDate);
-
-    StaffAttendance findFirstByAttendanceDateAndRoleAndTimeOutIsNullOrderByTimeInDesc(
-        LocalDate attendanceDate,
-        String role
-    );
-
-    boolean existsByAttendanceDateAndRoleAndTimeOutIsNull(LocalDate attendanceDate, String role);
 }

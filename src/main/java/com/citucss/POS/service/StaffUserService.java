@@ -108,56 +108,55 @@ public class StaffUserService {
         String rawRole = request != null ? request.getRole() : null;
         String pin = normalizePin(request != null ? request.getPin() : null);
 
-        if (rawRole == null || rawRole.trim().isEmpty()) {
-            StaffUser user = staffUserRepository.findByNameIgnoreCase(name)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid staff name or PIN."));
-            if (!pinMatches(pin, user)) {
+        // Cashier/Barista roles are capabilities, not access gates: identify
+        // the staff by name and PIN. Manager access stays restricted.
+        String requestedRole = rawRole != null && !rawRole.trim().isEmpty()
+            ? normalizeRole(rawRole)
+            : null;
+        StaffUser user = staffUserRepository.findByNameIgnoreCase(name).orElse(null);
+        if (user == null) {
+            if (requestedRole == null) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid staff name or PIN.");
             }
-            LocalTime now = LocalTime.now();
-            if (!hasRole(user, "MANAGER")
-                && (now.isBefore(OPENING_TIME) || !now.isBefore(CLOSING_TIME))) {
-                throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Cafe is open from 8:00 AM to 7:00 PM."
-                );
-            }
-            return toResponse(user);
+            user = createDefaultUser(name, requestedRole);
         }
-
-        String role = normalizeRole(rawRole);
-        StaffUser user = staffUserRepository.findByNameIgnoreCase(name)
-            .orElseGet(() -> createDefaultUser(name, role));
-        if (!hasRole(user, role)) {
+        if ("MANAGER".equals(requestedRole) && !hasRole(user, "MANAGER")) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Role is not assigned to this staff.");
         }
         if (!pinMatches(pin, user)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid PIN.");
         }
+        if (requestedRole != null) {
+            ensureRole(user, requestedRole);
+        }
+
+        LocalTime now = LocalTime.now();
+        if (!hasRole(user, "MANAGER")
+            && (now.isBefore(OPENING_TIME) || !now.isBefore(CLOSING_TIME))) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Cafe is open from 8:00 AM to 7:00 PM."
+            );
+        }
         return toResponse(user);
     }
 
     @Transactional
-    public StaffUser getOrCreateForRoster(String name, String role) {
+    public StaffUser getOrCreateForRoster(String name) {
         String normalizedName = normalizeName(name);
-        String normalizedRole = normalizeRole(role);
-        StaffUser user = staffUserRepository.findByNameIgnoreCase(normalizedName)
-            .orElseGet(() -> createDefaultUser(normalizedName, normalizedRole));
-        ensureRole(user, normalizedRole);
-        return user;
+        return staffUserRepository.findByNameIgnoreCase(normalizedName)
+            .orElseGet(() -> createDefaultUser(normalizedName, "STAFF"));
     }
 
     @Transactional
-    public void verifyPin(String name, String role, String pin) {
+    public void verifyPin(String name, String pin) {
         String normalizedName = normalizeName(name);
-        String normalizedRole = normalizeRole(role);
         String normalizedPin = normalizePin(pin);
         StaffUser user = staffUserRepository.findByNameIgnoreCase(normalizedName)
-            .orElseGet(() -> createDefaultUser(normalizedName, normalizedRole));
+            .orElseGet(() -> createDefaultUser(normalizedName, "STAFF"));
         if (!pinMatches(normalizedPin, user)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid PIN.");
         }
-        ensureRole(user, normalizedRole);
     }
 
     private StaffUser createDefaultUser(String name, String role) {

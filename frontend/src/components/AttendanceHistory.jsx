@@ -47,8 +47,6 @@ const formatDuration = (record, today) => {
   return `${Math.floor(total / 60)}h ${String(total % 60).padStart(2, "0")}m`;
 };
 
-const roleLabel = (role) => (role === "CASHIER" ? "Cashier" : "Barista");
-
 export default function AttendanceHistory() {
   const today = getTodayIso();
   const [date, setDate] = useState(today);
@@ -102,7 +100,34 @@ export default function AttendanceHistory() {
         </div>
       </div>
 
-      {records.length === 0 ? (
+      {busy && records.length === 0 ? (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Staff</th>
+                <th>Time In</th>
+                <th>Time Out</th>
+                <th>Duration</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[1, 2, 3].map((i) => (
+                <tr key={i}>
+                  <td><div className="skeleton-block" style={{ width: "80px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "100px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "50px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "50px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "60px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "70px", height: "20px" }} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : records.length === 0 ? (
         <div className="panel empty-state">
           No time in / time out records for this date range.
         </div>
@@ -113,7 +138,6 @@ export default function AttendanceHistory() {
               <tr>
                 <th>Date</th>
                 <th>Staff</th>
-                <th>Role</th>
                 <th>Time In</th>
                 <th>Time Out</th>
                 <th>Duration</th>
@@ -127,7 +151,6 @@ export default function AttendanceHistory() {
                   <td>
                     <strong>{record.staffName}</strong>
                   </td>
-                  <td>{roleLabel(record.role)}</td>
                   <td>{formatClock(record.timeIn)}</td>
                   <td>{formatClock(record.timeOut)}</td>
                   <td>{formatDuration(record, today)}</td>

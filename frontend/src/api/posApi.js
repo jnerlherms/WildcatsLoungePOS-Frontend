@@ -1,9 +1,26 @@
-export const BACKEND_BASE = "http://localhost:8080";
+export const BACKEND_BASE = `http://${window.location.hostname}:8080`;
 const API_BASE = `${BACKEND_BASE}/api`;
 const SESSION_KEYS = ["pos_manager_session", "pos_staff_session"];
 
-function readSessionToken() {
-  for (const key of SESSION_KEYS) {
+function readSessionToken(path = "", method = "GET") {
+  const m = String(method || "GET").toUpperCase();
+  const wantsStaff = path.includes("/staff-users/staff-session") || path.includes("/staff-users/staff-logout");
+  const wantsManager = path.includes("/staff-users/session") || path.includes("/staff-users/logout") || path.includes("/staff-users/manager-login");
+  const isManagerProtected =
+    wantsManager ||
+    ((m !== "GET" && m !== "HEAD") && (
+      path.startsWith("/categories") ||
+      path.startsWith("/products") ||
+      (path.startsWith("/shifts") && !path.startsWith("/shifts/attendance")) ||
+      /\/void-tickets\/.*\/(approve|reject)/.test(path)
+    ));
+  const keys = wantsStaff
+    ? ["pos_staff_session", "pos_manager_session"]
+    : isManagerProtected
+      ? ["pos_manager_session", "pos_staff_session"]
+      : ["pos_staff_session", "pos_manager_session"];
+
+  for (const key of keys) {
     try {
       const session = JSON.parse(localStorage.getItem(key) || "null");
       if (session?.token) return session.token;
@@ -14,8 +31,10 @@ function readSessionToken() {
   return "";
 }
 
-function isLoginPath(path) {
-  return path.includes("/staff-users/login") || path.includes("/staff-users/manager-login");
+function isAuthPath(path) {
+  return path.includes("/staff-users/login")
+    || path.includes("/staff-users/manager-login")
+    || path.includes("/staff-users/staff-session");
 }
 
 async function request(path, options = {}) {
@@ -23,7 +42,7 @@ async function request(path, options = {}) {
   const headers = isFormData
     ? { ...options.headers }
     : { "Content-Type": "application/json", ...options.headers };
-  const authToken = readSessionToken();
+  const authToken = readSessionToken(path, options.method);
 
   if (authToken && !headers.Authorization) {
     headers.Authorization = `Bearer ${authToken}`;
@@ -34,7 +53,7 @@ async function request(path, options = {}) {
     headers,
   });
 
-  if (response.status === 401 && authToken && !isLoginPath(path)) {
+  if (response.status === 401 && authToken && !isAuthPath(path)) {
     window.dispatchEvent(new CustomEvent("pos-auth-expired", { detail: { path } }));
   }
 
@@ -98,29 +117,29 @@ export const posApi = {
     }),
   createOrder: (payload) =>
     request("/orders", { method: "POST", body: JSON.stringify(payload) }),
-  payCash: (id, amountPaid, cashierName) =>
+  payCash: (id, amountPaid, staff1) =>
     request(`/orders/${id}/pay-cash`, {
       method: "POST",
-      body: JSON.stringify({ amountPaid, cashierName }),
+      body: JSON.stringify({ amountPaid, staff1 }),
     }),
-  payOnline: (id, receiptFile, amountPaid, cashierName) => {
+  payOnline: (id, receiptFile, amountPaid, staff1) => {
     const formData = new FormData();
     formData.append("receipt", receiptFile);
     if (amountPaid !== undefined && amountPaid !== null && amountPaid !== "") {
       formData.append("amountPaid", String(amountPaid));
     }
-    if (cashierName) formData.append("cashierName", cashierName);
+    if (staff1) formData.append("staff1", staff1);
     return request(`/orders/${id}/pay-online`, {
       method: "POST",
       body: formData,
     });
   },
-  notifyOrder: (id, baristaName) =>
-    request(`/orders/${id}/notify?baristaName=${encodeURIComponent(baristaName || "")}`, {
+  notifyOrder: (id, staff2) =>
+    request(`/orders/${id}/notify?staff2=${encodeURIComponent(staff2 || "")}`, {
       method: "POST",
     }),
-  completeOrder: (id, baristaName) =>
-    request(`/orders/${id}/complete?baristaName=${encodeURIComponent(baristaName || "")}`, {
+  completeOrder: (id, staff2) =>
+    request(`/orders/${id}/complete?staff2=${encodeURIComponent(staff2 || "")}`, {
       method: "POST",
     }),
   voidOrder: (id) => request(`/orders/${id}/void`, { method: "POST" }),
@@ -235,6 +254,9 @@ export const posApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  validateStaffSession: () => request("/staff-users/staff-session"),
+  logoutStaffSession: () =>
+    request("/staff-users/staff-logout", { method: "POST" }),
   loginManagerStaffUser: (payload) =>
     request("/staff-users/manager-login", {
       method: "POST",

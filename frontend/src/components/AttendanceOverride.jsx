@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { posApi } from "../api/posApi";
 import { formatStaffOnDuty } from "../utils/staffStatus";
 import DatePicker from "./DatePicker";
+import Toast, { ToastContainer } from "./Toast";
 
 const getTodayIso = () => {
   const now = new Date();
@@ -25,10 +26,10 @@ export default function AttendanceOverride() {
   const [date, setDate] = useState(today);
   const [records, setRecords] = useState([]);
   const [knownStaff, setKnownStaff] = useState([]);
-  const [activeStaff, setActiveStaff] = useState({ CASHIER: "", BARISTA: "" });
+  const [activeStaff, setActiveStaff] = useState({ staff1: "", staff2: "" });
   const [dutyOverrides, setDutyOverrides] = useState({});
-  const [dutyCashier, setDutyCashier] = useState("");
-  const [dutyBarista, setDutyBarista] = useState("");
+  const [dutyStaff1, setDutyStaff1] = useState("");
+  const [dutyStaff2, setDutyStaff2] = useState("");
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setErrorState] = useState("");
@@ -78,14 +79,14 @@ export default function AttendanceOverride() {
         await Promise.all([
           posApi.getAttendance(date),
           posApi.getAllShifts().catch(() => []),
-          posApi.getActiveShifts().catch(() => ({ CASHIER: "", BARISTA: "" })),
+          posApi.getActiveShifts().catch(() => ({ staff1: "", staff2: "" })),
           posApi.getDutyOverrides().catch(() => ({})),
         ]);
       setRecords(attendanceData || []);
-      setActiveStaff(activeData || { CASHIER: "", BARISTA: "" });
+      setActiveStaff(activeData || { staff1: "", staff2: "" });
       setDutyOverrides(overrideData || {});
-      setDutyCashier(activeData?.CASHIER || "");
-      setDutyBarista(activeData?.BARISTA || "");
+      setDutyStaff1(activeData?.staff1 || "");
+      setDutyStaff2(activeData?.staff2 || "");
       const names = new Set();
       (shiftsData || []).forEach((s) => s.staffName && names.add(s.staffName));
       (attendanceData || []).forEach((r) => r.staffName && names.add(r.staffName));
@@ -112,7 +113,7 @@ export default function AttendanceOverride() {
   );
 
   const handleRoleDutyTimeIn = async (slot) => {
-    const name = (slot === "CASHIER" ? dutyCashier : dutyBarista).trim();
+    const name = (slot === "staff1" ? dutyStaff1 : dutyStaff2).trim();
     if (!name) {
       setError("Enter a staff name to time in.");
       return;
@@ -122,7 +123,7 @@ export default function AttendanceOverride() {
     setNotice("");
     try {
       await posApi.setDutyOverride(
-        slot === "CASHIER" ? { cashierName: name } : { baristaName: name }
+        slot === "staff1" ? { staff1: name } : { staff2: name }
       );
       setNotice(`Timed in ${name}.`);
       await load();
@@ -134,18 +135,18 @@ export default function AttendanceOverride() {
   };
 
   const handleRoleDutyTimeOut = async (slot) => {
-    const currentName = (slot === "CASHIER" ? dutyCashier : dutyBarista).trim();
+    const currentName = (slot === "staff1" ? dutyStaff1 : dutyStaff2).trim();
     setSaving(true);
     setError("");
     setNotice("");
     try {
       await posApi.setDutyOverride(
-        slot === "CASHIER" ? { cashierName: "" } : { baristaName: "" }
+        slot === "staff1" ? { staff1: "" } : { staff2: "" }
       );
-      if (slot === "CASHIER") {
-        setDutyCashier("");
+      if (slot === "staff1") {
+        setDutyStaff1("");
       } else {
-        setDutyBarista("");
+        setDutyStaff2("");
       }
       setNotice(
         currentName ? `Timed out ${currentName}.` : "Timed out staff on duty."
@@ -183,11 +184,8 @@ export default function AttendanceOverride() {
     setError("");
     setNotice("");
     try {
-      const hasOpenCashier = activeRecords.some((r) => r.role === "CASHIER");
-      const fallbackRole = hasOpenCashier ? "BARISTA" : "CASHIER";
       await posApi.overrideClockIn({
         staffName: staffName.trim(),
-        role: fallbackRole,
         attendanceDate: date,
         timeIn: timeIn || getNowTime(),
         timeOut: timeOut || null,
@@ -299,51 +297,48 @@ export default function AttendanceOverride() {
           )}
         </div>
 
-        {error && (
-          <div key={`err-${errorKey}`} className="attendance-notification" role="alert">
-            <span>{error}</span>
-            <button
-              type="button"
-              className="attendance-notification-close"
-              aria-label="Dismiss notification"
-              onClick={() => setError("")}
-            >
-              ×
-            </button>
-            <span className="attendance-notification-line" />
-          </div>
-        )}
-        {notice && (
-          <div key={`notice-${noticeKey}`} className="attendance-notification success" role="status">
-            <span>{notice}</span>
-            <button
-              type="button"
-              className="attendance-notification-close"
-              aria-label="Dismiss notification"
-              onClick={() => setNotice("")}
-            >
-              ×
-            </button>
-            <span className="attendance-notification-line" />
-          </div>
+        {(error || notice) && (
+          <ToastContainer>
+            {error && (
+              <Toast
+                key={`err-${errorKey}`}
+                message={error}
+                onClose={() => setError("")}
+              />
+            )}
+            {notice && (
+              <Toast
+                key={`notice-${noticeKey}`}
+                message={notice}
+                type="success"
+                onClose={() => setNotice("")}
+              />
+            )}
+          </ToastContainer>
         )}
 
         <div className="stack-form">
           <div className="field">
             <span>Staff/s on Duty (leave blank for none)</span>
-            <div className="duty-override-list">
+            {busy && !records.length ? (
+              <div className="duty-override-list">
+                <div className="skeleton-block" style={{ height: "40px", marginBottom: "0.6rem" }} />
+                <div className="skeleton-block" style={{ height: "40px" }} />
+              </div>
+            ) : (
+              <div className="duty-override-list">
               <div className="duty-override-row">
                 <input
                   className="input"
                   list="override-staff-names"
                   placeholder="Staff 1 (leave blank if timed out)"
-                  value={dutyCashier}
-                  onChange={(e) => setDutyCashier(e.target.value)}
+                  value={dutyStaff1}
+                  onChange={(e) => setDutyStaff1(e.target.value)}
                 />
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={() => handleRoleDutyTimeIn("CASHIER")}
+                  onClick={() => handleRoleDutyTimeIn("staff1")}
                   disabled={saving}
                 >
                   Time in
@@ -351,7 +346,7 @@ export default function AttendanceOverride() {
                 <button
                   type="button"
                   className="btn btn-danger btn-sm"
-                  onClick={() => handleRoleDutyTimeOut("CASHIER")}
+                  onClick={() => handleRoleDutyTimeOut("staff1")}
                   disabled={saving}
                 >
                   Time out
@@ -362,13 +357,13 @@ export default function AttendanceOverride() {
                   className="input"
                   list="override-staff-names"
                   placeholder="Staff 2 (leave blank if timed out)"
-                  value={dutyBarista}
-                  onChange={(e) => setDutyBarista(e.target.value)}
+                  value={dutyStaff2}
+                  onChange={(e) => setDutyStaff2(e.target.value)}
                 />
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={() => handleRoleDutyTimeIn("BARISTA")}
+                  onClick={() => handleRoleDutyTimeIn("staff2")}
                   disabled={saving}
                 >
                   Time in
@@ -376,13 +371,14 @@ export default function AttendanceOverride() {
                 <button
                   type="button"
                   className="btn btn-danger btn-sm"
-                  onClick={() => handleRoleDutyTimeOut("BARISTA")}
+                  onClick={() => handleRoleDutyTimeOut("staff2")}
                   disabled={saving}
                 >
                   Time out
                 </button>
               </div>
             </div>
+            )}
           </div>
         </div>
       </section>
@@ -474,7 +470,17 @@ export default function AttendanceOverride() {
               </tr>
             </thead>
             <tbody>
-              {records.length === 0 ? (
+              {busy && records.length === 0 ? (
+                [1, 2, 3].map((i) => (
+                  <tr key={i}>
+                    <td><div className="skeleton-block" style={{ width: "100px", height: "20px" }} /></td>
+                    <td><div className="skeleton-block" style={{ width: "50px", height: "20px" }} /></td>
+                    <td><div className="skeleton-block" style={{ width: "50px", height: "20px" }} /></td>
+                    <td><div className="skeleton-block" style={{ width: "70px", height: "20px" }} /></td>
+                    <td><div className="skeleton-block" style={{ width: "110px", height: "20px" }} /></td>
+                  </tr>
+                ))
+              ) : records.length === 0 ? (
                 <tr>
                   <td colSpan="5" className="center muted">
                     No attendance records on {date}.

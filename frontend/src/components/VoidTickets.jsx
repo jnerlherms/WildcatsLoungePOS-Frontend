@@ -18,14 +18,18 @@ export default function VoidTickets({ onRefresh, onTicketsChange }) {
   const [statusFilter, setStatusFilter] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const loadTickets = useCallback(async () => {
+    setLoading(true);
     setError("");
     try {
       const data = await posApi.getVoidTickets(statusFilter);
       setTickets(data || []);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setLoading(false);
     }
   }, [statusFilter]);
 
@@ -88,7 +92,18 @@ export default function VoidTickets({ onRefresh, onTicketsChange }) {
             </tr>
           </thead>
           <tbody>
-            {tickets.length === 0 ? (
+            {loading && tickets.length === 0 ? (
+              [1, 2, 3].map((i) => (
+                <tr key={i}>
+                  <td><div className="skeleton-block" style={{ width: "50px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "60px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "80px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "90px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "120px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "70px", height: "20px" }} /></td>
+                </tr>
+              ))
+            ) : tickets.length === 0 ? (
               <tr>
                 <td colSpan="6" className="center muted">
                   No void tickets found.
@@ -107,7 +122,7 @@ export default function VoidTickets({ onRefresh, onTicketsChange }) {
                   <td>#{ticket.id}</td>
                   <td>{ticket.orderNumber}</td>
                   <td>{formatMoney(ticket.order?.totalAmount)}</td>
-                  <td>{ticket.requestedBy || ticket.order?.cashierName || "—"}</td>
+                  <td>{ticket.requestedBy || ticket.order?.staff1 || "—"}</td>
                   <td>{formatDateTime(ticket.requestedAt)}</td>
                   <td>
                     <span className={`badge ${badgeForStatus(ticket.status)}`}>
@@ -140,8 +155,8 @@ export default function VoidTickets({ onRefresh, onTicketsChange }) {
             <div className="stack-form">
               <div className="order-void-summary">
                 <div className="summary-row">
-                  <span>Cashier</span>
-                  <strong>{order?.cashierName || "—"}</strong>
+                  <span>Staff 1</span>
+                  <strong>{order?.staff1 || "—"}</strong>
                 </div>
                 <div className="summary-row">
                   <span>Total Amount</span>

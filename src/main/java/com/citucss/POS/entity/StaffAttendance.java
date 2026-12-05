@@ -20,9 +20,6 @@ public class StaffAttendance {
     @Column(name = "attendance_date", nullable = false)
     private LocalDate attendanceDate;
 
-    @Column(name = "staff_role", nullable = false, length = 20)
-    private String role;
-
     @Column(name = "staff_name", nullable = false, length = 100)
     private String staffName;
 
@@ -52,14 +49,6 @@ public class StaffAttendance {
 
     public void setAttendanceDate(LocalDate attendanceDate) {
         this.attendanceDate = attendanceDate;
-    }
-
-    public String getRole() {
-        return role;
-    }
-
-    public void setRole(String role) {
-        this.role = role;
     }
 
     public String getStaffName() {

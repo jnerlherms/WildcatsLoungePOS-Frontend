@@ -108,12 +108,18 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
   }, [handleManagerLogout]);
 
   useEffect(() => {
-    const onExpired = () => {
-      handleManagerLogout("Manager session expired. Please log in again.");
+    const onExpired = (event) => {
+      const path = event?.detail?.path || "";
+      // Only treat manager-session endpoint failures as a manager logout.
+      if (path.includes("/staff-users/session") || path.includes("/staff-users/logout")) {
+        localStorage.removeItem("pos_manager_session");
+        setManager(null);
+        setError("Manager session expired. Please log in again.");
+      }
     };
     window.addEventListener("pos-auth-expired", onExpired);
     return () => window.removeEventListener("pos-auth-expired", onExpired);
-  }, [handleManagerLogout]);
+  }, []);
 
   useEffect(() => {
     if (!manager?.expiresAt) return;

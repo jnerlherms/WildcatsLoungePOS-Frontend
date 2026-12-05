@@ -6,7 +6,6 @@ import java.time.LocalTime;
 public class StaffShiftResponse {
     private Long id;
     private LocalDate shiftDate;
-    private String role;
     private String staffName;
     private LocalTime startTime;
     private LocalTime endTime;
@@ -18,7 +17,6 @@ public class StaffShiftResponse {
     public StaffShiftResponse(
         Long id,
         LocalDate shiftDate,
-        String role,
         String staffName,
         LocalTime startTime,
         LocalTime endTime,
@@ -29,7 +27,6 @@ public class StaffShiftResponse {
     ) {
         this.id = id;
         this.shiftDate = shiftDate;
-        this.role = role;
         this.staffName = staffName;
         this.startTime = startTime;
         this.endTime = endTime;
@@ -53,14 +50,6 @@ public class StaffShiftResponse {
 
     public void setShiftDate(LocalDate shiftDate) {
         this.shiftDate = shiftDate;
-    }
-
-    public String getRole() {
-        return role;
-    }
-
-    public void setRole(String role) {
-        this.role = role;
     }
 
     public String getStaffName() {

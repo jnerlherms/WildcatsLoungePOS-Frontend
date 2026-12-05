@@ -22,21 +22,18 @@ const sameName = (left, right) =>
   String(right || "").trim().toLowerCase();
 
 export const formatStaffOnDuty = (active) => {
-  const cashier = String(active?.CASHIER || "").trim();
-  const barista = String(active?.BARISTA || "").trim();
-  if (cashier && barista) {
-    return sameName(cashier, barista) ? cashier : `${cashier} and ${barista}`;
+  const staff1 = String(active?.staff1 || "").trim();
+  const staff2 = String(active?.staff2 || "").trim();
+  if (staff1 && staff2) {
+    return sameName(staff1, staff2) ? staff1 : `${staff1} and ${staff2}`;
   }
-  return cashier || barista || "";
+  return staff1 || staff2 || "";
 };
 
-export const getCashierBaristaNames = (shifts = []) =>
+export const getScheduledStaffNames = (shifts = []) =>
   [
     ...new Set(
       shifts
-        .filter((shift) =>
-          ["CASHIER", "BARISTA"].includes(String(shift.role || "").toUpperCase())
-        )
         .map((shift) => String(shift.staffName || "").trim())
         .filter(Boolean)
     ),
@@ -52,49 +49,46 @@ export const isOrderHeldForLunch = (order, now = Date.now()) =>
     order?.prepareAfter && new Date(order.prepareAfter).getTime() > now
   );
 
-export const isRoleCover = (role, staffName, shifts, records) => {
-  if (!staffName) return false;
-
-  const active = records.find(
-    (record) =>
-      record.role === role &&
-      !record.timeOut &&
-      sameName(record.staffName, staffName)
+const findActiveRecord = (staffName, records) => {
+  if (!staffName) return null;
+  return records.find(
+    (record) => !record.timeOut && sameName(record.staffName, staffName)
   );
-  if (!active) return false;
-
-  const shift = shifts.find(
-    (item) =>
-      item.shiftDate === active.attendanceDate &&
-      item.role === role &&
-      toMinutes(item.startTime) <= toMinutes(active.timeIn) &&
-      toMinutes(active.timeIn) < toMinutes(item.endTime)
-  );
-  if (!shift) return false;
-
-  return !sameName(shift.staffName, staffName);
 };
 
-export const isRoleOvertime = (role, staffName, shifts, records) => {
-  if (!staffName) return false;
+const overlappingShifts = (record, shifts) =>
+  shifts.filter(
+    (item) =>
+      item.shiftDate === record.attendanceDate &&
+      toMinutes(item.startTime) <= toMinutes(record.timeIn) &&
+      toMinutes(record.timeIn) < toMinutes(item.endTime)
+  );
+
+export const isCover = (staffName, shifts, records) => {
+  const active = findActiveRecord(staffName, records);
+  if (!active) return false;
+
+  const candidates = overlappingShifts(active, shifts);
+  if (candidates.length === 0) return false;
+
+  return !candidates.some((item) => sameName(item.staffName, staffName));
+};
+
+export const isOvertime = (staffName, shifts, records) => {
+  const active = findActiveRecord(staffName, records);
+  if (!active) return false;
 
   const today = getTodayIso();
   const now = currentMinutes();
-  const active = records.find(
-    (record) =>
-      record.role === role &&
-      !record.timeOut &&
-      sameName(record.staffName, staffName)
-  );
-  if (!active) return false;
-
-  const shift = shifts.find(
+  const candidates = shifts.filter(
     (item) =>
       item.shiftDate === today &&
-      item.role === role &&
       toMinutes(item.startTime) <= now &&
       toMinutes(item.endTime) > toMinutes(active.timeIn)
   );
+  const shift =
+    candidates.find((item) => sameName(item.staffName, staffName)) ||
+    candidates[0];
   if (!shift) return false;
   if (sameName(shift.coveredByName, staffName)) return false;
 

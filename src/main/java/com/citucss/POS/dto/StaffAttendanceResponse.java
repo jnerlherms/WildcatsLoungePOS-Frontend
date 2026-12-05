@@ -6,7 +6,6 @@ import java.time.LocalTime;
 public class StaffAttendanceResponse {
     private Long id;
     private LocalDate attendanceDate;
-    private String role;
     private String staffName;
     private LocalTime timeIn;
     private LocalTime timeOut;
@@ -15,7 +14,6 @@ public class StaffAttendanceResponse {
     public StaffAttendanceResponse(
         Long id,
         LocalDate attendanceDate,
-        String role,
         String staffName,
         LocalTime timeIn,
         LocalTime timeOut,
@@ -23,7 +21,6 @@ public class StaffAttendanceResponse {
     ) {
         this.id = id;
         this.attendanceDate = attendanceDate;
-        this.role = role;
         this.staffName = staffName;
         this.timeIn = timeIn;
         this.timeOut = timeOut;
@@ -36,10 +33,6 @@ public class StaffAttendanceResponse {
 
     public LocalDate getAttendanceDate() {
         return attendanceDate;
-    }
-
-    public String getRole() {
-        return role;
     }
 
     public String getStaffName() {

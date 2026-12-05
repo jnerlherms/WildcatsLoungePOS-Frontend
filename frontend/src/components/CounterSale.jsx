@@ -2,10 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { posApi } from "../api/posApi";
 import {
   formatStaffOnDuty,
-  getCashierBaristaNames,
   getTodayIso,
   isLunchBreakAt,
-  isRoleOvertime,
+  isOvertime,
 } from "../utils/staffStatus";
 
 const formatMoney = (value) => `₱${Number(value || 0).toFixed(2)}`;
@@ -93,12 +92,19 @@ const getInitials = (name = "") =>
     .map((word) => word[0].toUpperCase())
     .join("") || "☕";
 
-export default function CounterSale({ products, categories, onRefresh }) {
-  const [cashierName, setCashierName] = useState("");
+export default function CounterSale({
+  products,
+  categories,
+  onRefresh,
+  lunchStaffName = "",
+  lunchStaffNames = [],
+  lunchStaffConfirmed = false,
+  onLunchStaffNameChange = () => {},
+  onConfirmLunchStaff = () => {},
+}) {
+  const [staff1, setStaff1] = useState("");
   const [staffOnDuty, setStaffOnDuty] = useState("");
   const [cashierOvertime, setCashierOvertime] = useState(false);
-  const [lunchStaffName, setLunchStaffName] = useState("");
-  const [lunchStaffNames, setLunchStaffNames] = useState([]);
   const [cart, setCart] = useState([]);
   const [cashAmount, setCashAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -131,15 +137,15 @@ export default function CounterSale({ products, categories, onRefresh }) {
           posApi.getAttendance(today),
         ]);
         if (cancelled) return;
-        const name = active?.CASHIER || active?.BARISTA || "";
-        setCashierName(name);
+        const name = active?.staff1 || active?.staff2 || "";
+        setStaff1(name);
         setStaffOnDuty(formatStaffOnDuty(active));
         setCashierOvertime(
-          isRoleOvertime("CASHIER", name, shifts || [], attendance || [])
+          isOvertime(name, shifts || [], attendance || [])
         );
       } catch {
         if (!cancelled) {
-          setCashierName("");
+          setStaff1("");
           setStaffOnDuty("");
           setCashierOvertime(false);
         }
@@ -150,21 +156,6 @@ export default function CounterSale({ products, categories, onRefresh }) {
     return () => {
       cancelled = true;
       clearInterval(timer);
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    posApi
-      .getAllShifts()
-      .then((shifts) => {
-        if (!cancelled) setLunchStaffNames(getCashierBaristaNames(shifts || []));
-      })
-      .catch(() => {
-        if (!cancelled) setLunchStaffNames([]);
-      });
-    return () => {
-      cancelled = true;
     };
   }, []);
 
@@ -304,20 +295,20 @@ export default function CounterSale({ products, categories, onRefresh }) {
   const hasPastry = cart.some((item) => !requiresBarista(item.product));
   const hasDrink = cart.some((item) => requiresBarista(item.product));
   const lunchBreak = isLunchBreakAt(new Date(now));
-  const needsLunchStaffName = lunchBreak && !cashierName;
+  const needsLunchStaffName = lunchBreak && !staff1;
   const lunchStaffNameValid = lunchStaffNames.some(
     (name) => name.toLowerCase() === lunchStaffName.trim().toLowerCase()
   );
-  const saleCashierName =
-    cashierName ||
-    (needsLunchStaffName && lunchStaffNameValid
+  const saleStaff1 =
+    staff1 ||
+    (needsLunchStaffName && lunchStaffConfirmed && lunchStaffNameValid
       ? lunchStaffName.trim()
       : "");
-  const canSell = Boolean(saleCashierName);
+  const canSell = Boolean(saleStaff1);
 
   const handleCompleteSale = async () => {
     if (!canSell) {
-      setError("No cashier is timed in. Counter sales are disabled.");
+      setError("Confirm the staff handling this sale first.");
       return;
     }
     if (cart.length === 0) {
@@ -337,7 +328,7 @@ export default function CounterSale({ products, categories, onRefresh }) {
     setNotice("");
     try {
       const saved = await posApi.createCounterSale({
-        cashierName: saleCashierName,
+        staff1: saleStaff1,
         customerName: customerName.trim(),
         amountPaid: Number(parsedCash.toFixed(2)),
         items: cart.map((item) => ({
@@ -360,7 +351,7 @@ export default function CounterSale({ products, categories, onRefresh }) {
         routes.push(
           drinkOrder.prepareAfter
             ? `${drinkOrder.orderNumber} held until 1:00 PM`
-            : `${drinkOrder.orderNumber} sent to Barista Queue`
+            : `${drinkOrder.orderNumber} sent to Order Queue`
         );
       }
       setNotice(`${routes.join(" • ")}. Change: ${formatMoney(totalChange)}.`);
@@ -380,28 +371,35 @@ export default function CounterSale({ products, categories, onRefresh }) {
       <div className="counter-toolbar">
         {needsLunchStaffName ? (
           <div className="lunch-staff-group">
-            <label className="field staff-field">
-              <span>Staff/s on Duty (Lunch Break)</span>
-              <input
-                className="input"
-                list="counter-lunch-staff-names"
-                placeholder="Cashier or Barista name"
-                value={lunchStaffName}
-                onChange={(e) => setLunchStaffName(e.target.value)}
-              />
-              <datalist id="counter-lunch-staff-names">
-                {lunchStaffNames.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-            </label>
-            {!canSell && (
-              <div className="alert error">
-                Enter a valid Cashier or Barista name to sell.
-              </div>
-            )}
+            <div className="lunch-staff-row">
+              <label className="field staff-field">
+                <span>Staff/s on Duty (Lunch Break)</span>
+                <input
+                  className="input"
+                  list="counter-lunch-staff-names"
+                  placeholder="Staff name"
+                  value={lunchStaffName}
+                  onChange={(e) => onLunchStaffNameChange(e.target.value)}
+                />
+                <datalist id="counter-lunch-staff-names">
+                  {lunchStaffNames.map((name) => (
+                    <option key={name} value={name} />
+                  ))}
+                </datalist>
+              </label>
+              <button
+                type="button"
+                className={`btn ${
+                  lunchStaffConfirmed ? "btn-success" : "btn-primary"
+                }`}
+                onClick={onConfirmLunchStaff}
+                disabled={!lunchStaffName.trim() || lunchStaffConfirmed}
+              >
+                {lunchStaffConfirmed ? "Confirmed" : "Confirm"}
+              </button>
+            </div>
             <div className="alert info">
-              Enter the Cashier or Barista handling this sale. Drinks start
+              Enter the staff handling this sale and press Confirm. Drinks start
               preparing at 1:00 PM.
             </div>
           </div>
@@ -495,7 +493,7 @@ export default function CounterSale({ products, categories, onRefresh }) {
                       <h3 className="product-name">{product.name}</h3>
                       <span className="sku">
                         {requiresBarista(product)
-                          ? "Goes to Barista Queue"
+                          ? "Goes to Order Queue"
                           : "Ready immediately"}
                       </span>
                     </div>
@@ -609,7 +607,7 @@ export default function CounterSale({ products, categories, onRefresh }) {
                   <span className="counter-sale-route ready">Ready Now</span>
                 )}
                 {hasDrink && (
-                  <span className="counter-sale-route barista">Barista Queue</span>
+                  <span className="counter-sale-route barista">Order Queue</span>
                 )}
               </div>
             )}

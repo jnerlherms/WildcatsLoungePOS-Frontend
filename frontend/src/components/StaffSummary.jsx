@@ -105,8 +105,6 @@ const formatHours = (minutes) => {
   return `${hours}h ${String(total % 60).padStart(2, "0")}m`;
 };
 
-const roleLabel = (role) => (role === "CASHIER" ? "Cashier" : "Barista");
-
 const MONTH_LABELS = [
   "Jan",
   "Feb",
@@ -220,12 +218,12 @@ export default function StaffSummary() {
 
   const rows = useMemo(() => {
     const grouped = new Map();
-    const getRow = (role, staffName) => {
-      const key = `${role}|${staffName}`;
+    const getRow = (staffName) => {
+      const name = String(staffName || "").trim();
+      const key = name.toLowerCase();
       if (!grouped.has(key)) {
         grouped.set(key, {
-          staffName,
-          role,
+          staffName: name,
           minutes: 0,
           days: new Set(),
           punches: 0,
@@ -236,14 +234,16 @@ export default function StaffSummary() {
     };
 
     records.forEach((record) => {
+      if (!record.staffName) return;
       const start = toMinutes(record.timeIn);
       const end = record.timeOut
         ? toMinutes(record.timeOut)
         : record.attendanceDate === getTodayIso()
           ? currentMinutes()
           : start;
-      const current = getRow(record.role, record.staffName);
-      current.minutes += Math.max(0, end - start);
+      const minutes = Math.max(0, end - start);
+      const current = getRow(record.staffName);
+      current.minutes += minutes;
       current.days.add(record.attendanceDate);
       current.punches += 1;
     });
@@ -256,24 +256,24 @@ export default function StaffSummary() {
       const status = String(order.status || "").toUpperCase();
       if (
         ["PAID", "READY", "COMPLETED"].includes(status) &&
-        order.cashierName
+        order.staff1
       ) {
-        getRow("CASHIER", order.cashierName).accepted += 1;
+        const current = getRow(order.staff1);
+        current.accepted += 1;
       }
       if (
         ["READY", "COMPLETED"].includes(status) &&
-        order.baristaName
+        order.staff2
       ) {
-        getRow("BARISTA", order.baristaName).accepted += 1;
+        const current = getRow(order.staff2);
+        current.accepted += 1;
       }
     });
 
     return Array.from(grouped.values())
       .map((row) => ({ ...row, days: row.days.size }))
-      .sort(
-        (a, b) =>
-          roleLabel(a.role).localeCompare(roleLabel(b.role)) ||
-          String(a.staffName).localeCompare(String(b.staffName))
+      .sort((a, b) =>
+        String(a.staffName).localeCompare(String(b.staffName))
       );
   }, [records, orders, range, tick]);
 
@@ -282,12 +282,6 @@ export default function StaffSummary() {
     return {
       staff: rows.length,
       total: totalMinutes,
-      cashier: rows
-        .filter((row) => row.role === "CASHIER")
-        .reduce((sum, row) => sum + row.minutes, 0),
-      barista: rows
-        .filter((row) => row.role === "BARISTA")
-        .reduce((sum, row) => sum + row.minutes, 0),
       accepted: rows.reduce((sum, row) => sum + row.accepted, 0),
     };
   }, [rows]);
@@ -470,20 +464,37 @@ export default function StaffSummary() {
           <strong>{formatHours(totals.total)}</strong>
         </div>
         <div className="staff-summary-card">
-          <span>Cashier Hours</span>
-          <strong>{formatHours(totals.cashier)}</strong>
-        </div>
-        <div className="staff-summary-card">
-          <span>Barista Hours</span>
-          <strong>{formatHours(totals.barista)}</strong>
-        </div>
-        <div className="staff-summary-card">
           <span>Orders Accepted</span>
           <strong>{totals.accepted}</strong>
         </div>
       </div>
 
-      {rows.length === 0 ? (
+      {busy && rows.length === 0 ? (
+        <div className="table-wrap">
+          <table className="data-table staff-summary-table">
+            <thead>
+              <tr>
+                <th>Staff</th>
+                <th>Days Present</th>
+                <th>Time Records</th>
+                <th>Orders Accepted</th>
+                <th>Rendered Hours</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[1, 2, 3].map((i) => (
+                <tr key={i}>
+                  <td><div className="skeleton-block" style={{ width: "100px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "40px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "40px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "40px", height: "20px" }} /></td>
+                  <td><div className="skeleton-block" style={{ width: "80px", height: "20px" }} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : rows.length === 0 ? (
         <div className="panel empty-state">
           No attendance records for this {range.noun}.
         </div>
@@ -493,7 +504,6 @@ export default function StaffSummary() {
             <thead>
               <tr>
                 <th>Staff</th>
-                <th>Role</th>
                 <th>Days Present</th>
                 <th>Time Records</th>
                 <th>Orders Accepted</th>
@@ -502,9 +512,8 @@ export default function StaffSummary() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={`${row.role}|${row.staffName}`}>
+                <tr key={row.staffName}>
                   <td>{row.staffName}</td>
-                  <td>{roleLabel(row.role)}</td>
                   <td>{row.days}</td>
                   <td>{row.punches}</td>
                   <td>{row.accepted}</td>
@@ -521,8 +530,7 @@ export default function StaffSummary() {
       <p className="muted staff-summary-note">
         Hours are calculated from each recorded time in and time out. An open
         record from today is counted up to the current time. Orders accepted
-        counts paid orders for cashiers and notified/completed orders for
-        baristas.
+        counts paid, notified, and completed orders credited to staff.
       </p>
     </section>
   );

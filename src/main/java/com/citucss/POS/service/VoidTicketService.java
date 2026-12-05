@@ -60,8 +60,8 @@ public class VoidTicketService {
         ticket.setOrder(order);
         ticket.setReason(request.getReason().trim());
         String requestedBy = request.getRequestedBy() != null ? request.getRequestedBy().trim() : "";
-        if (requestedBy.isEmpty() && order.getCashierName() != null) {
-            requestedBy = order.getCashierName().trim();
+        if (requestedBy.isEmpty() && order.getStaff1() != null) {
+            requestedBy = order.getStaff1().trim();
         }
         ticket.setRequestedBy(requestedBy.isEmpty() ? null : requestedBy);
         ticket.setRequestedAt(LocalDateTime.now());

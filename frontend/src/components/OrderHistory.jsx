@@ -100,7 +100,7 @@ export default function OrderHistory({ onRefresh, refreshToken = 0 }) {
       await posApi.requestVoid(
         voidRequestOrder.id,
         voidReason,
-        voidRequestOrder.cashierName || ""
+        voidRequestOrder.staff1 || ""
       );
       setVoidRequestOrder(null);
       setVoidReason("");
@@ -268,12 +268,12 @@ export default function OrderHistory({ onRefresh, refreshToken = 0 }) {
                 <strong>{detailOrder.customerName}</strong>
               </div>
               <div>
-                <span className="muted">Cashier:</span>{" "}
-                <strong>{detailOrder.cashierName || "-"}</strong>
+                <span className="muted">Staff 1:</span>{" "}
+                <strong>{detailOrder.staff1 || "-"}</strong>
               </div>
               <div>
-                <span className="muted">Barista:</span>{" "}
-                <strong>{detailOrder.baristaName || "-"}</strong>
+                <span className="muted">Staff 2:</span>{" "}
+                <strong>{detailOrder.staff2 || "-"}</strong>
               </div>
             </div>
             <div className="order-items-detail">
@@ -340,8 +340,8 @@ export default function OrderHistory({ onRefresh, refreshToken = 0 }) {
             <form className="stack-form" onSubmit={handleVoidRequest}>
               <div className="order-void-summary">
                 <div className="summary-row">
-                  <span>Cashier</span>
-                  <strong>{voidRequestOrder.cashierName || "-"}</strong>
+                  <span>Staff 1</span>
+                  <strong>{voidRequestOrder.staff1 || "-"}</strong>
                 </div>
                 <div className="summary-row">
                   <span>Total</span>

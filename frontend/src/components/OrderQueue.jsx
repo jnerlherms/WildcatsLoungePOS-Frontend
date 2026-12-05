@@ -5,8 +5,8 @@ import {
   getTodayIso,
   isLunchBreakAt,
   isOrderHeldForLunch,
-  isRoleCover,
-  isRoleOvertime,
+  isCover,
+  isOvertime,
 } from "../utils/staffStatus";
 
 const formatMoney = (value) => `₱${Number(value || 0).toFixed(2)}`;
@@ -31,12 +31,12 @@ const isWalkIn = (order) =>
 const getOrderTypeLabel = (order) =>
   isWalkIn(order) ? "Walk-in Order" : "Online Order";
 
-export default function BaristaQueue({ orders, onRefresh }) {
+export default function OrderQueue({ orders, onRefresh }) {
   const [completingId, setCompletingId] = useState(null);
   const [notifyingId, setNotifyingId] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [error, setError] = useState("");
-  const [baristaName, setBaristaName] = useState("");
+  const [staff2, setStaff2] = useState("");
   const [staffOnDuty, setStaffOnDuty] = useState("");
   const [baristaOvertime, setBaristaOvertime] = useState(false);
   const [baristaCover, setBaristaCover] = useState(false);
@@ -71,18 +71,18 @@ export default function BaristaQueue({ orders, onRefresh }) {
           posApi.getAttendance(today),
         ]);
         if (cancelled) return;
-        const name = active?.BARISTA || active?.CASHIER || "";
-        setBaristaName(name);
+        const name = active?.staff2 || active?.staff1 || "";
+        setStaff2(name);
         setStaffOnDuty(formatStaffOnDuty(active));
         setBaristaOvertime(
-          isRoleOvertime("BARISTA", name, shifts || [], attendance || [])
+          isOvertime(name, shifts || [], attendance || [])
         );
         setBaristaCover(
-          isRoleCover("BARISTA", name, shifts || [], attendance || [])
+          isCover(name, shifts || [], attendance || [])
         );
       } catch {
         if (!cancelled) {
-          setBaristaName("");
+          setStaff2("");
           setStaffOnDuty("");
           setBaristaOvertime(false);
           setBaristaCover(false);
@@ -121,7 +121,7 @@ export default function BaristaQueue({ orders, onRefresh }) {
     .slice(0, 6);
 
   const lunchBreak = isLunchBreakAt(new Date(now));
-  const canPrepare = Boolean(baristaName) || lunchBreak;
+  const canPrepare = Boolean(staff2) || lunchBreak;
   const isHeld = (order) => isOrderHeldForLunch(order, now);
   const selectedHeld = selectedOrder ? isHeld(selectedOrder) : false;
 
@@ -137,7 +137,7 @@ export default function BaristaQueue({ orders, onRefresh }) {
     setNotifyingId(id);
     setError("");
     try {
-      await posApi.notifyOrder(id, baristaName);
+      await posApi.notifyOrder(id, staff2);
       await onRefresh(false);
     } catch (err) {
       setError(err.message);
@@ -158,7 +158,7 @@ export default function BaristaQueue({ orders, onRefresh }) {
     setCompletingId(id);
     setError("");
     try {
-      await posApi.completeOrder(id, baristaName);
+      await posApi.completeOrder(id, staff2);
       await onRefresh(false);
       setSelectedOrder(null);
     } catch (err) {
@@ -209,7 +209,7 @@ export default function BaristaQueue({ orders, onRefresh }) {
 
         {paidOrders.length === 0 ? (
           <div className="panel empty-state">
-            <p>No paid orders in the barista queue right now.</p>
+            <p>No paid orders in the order queue right now.</p>
           </div>
         ) : (
           <div className="barista-grid">

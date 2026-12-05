@@ -201,10 +201,10 @@ public class OrderService {
     public List<OrderResponse> createCounterSale(CounterSaleRequest request) {
         LocalDateTime now = LocalDateTime.now();
         boolean lunchBreak = lunchHoldUntil(now) != null;
-        String cashierName = request.getCashierName() == null
+        String staff1 = request.getStaff1() == null
             ? ""
-            : request.getCashierName().trim();
-        if (cashierName.isBlank()) {
+            : request.getStaff1().trim();
+        if (staff1.isBlank()) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 lunchBreak
@@ -212,7 +212,7 @@ public class OrderService {
                     : "A timed-in cashier is required."
             );
         }
-        validateCashierOrBarista(cashierName);
+        validateScheduledStaff(staff1);
         Map<Long, Product> loadedProducts = validateAndReserveStock(request.getItems());
 
         List<OrderItemRequest> pastryItems = new ArrayList<>();
@@ -253,13 +253,13 @@ public class OrderService {
             BigDecimal pastryPaid = remainingPaid.min(pastryTotal);
             remainingPaid = remainingPaid.subtract(pastryPaid);
             createdOrders.add(saveCounterSaleOrder(
-                pastryItems, loadedProducts, "COMPLETED", now, cashierName, "WALK-IN", pastryPaid
+                pastryItems, loadedProducts, "COMPLETED", now, staff1, "WALK-IN", pastryPaid
             ));
         }
 
         if (!baristaItems.isEmpty()) {
             createdOrders.add(saveCounterSaleOrder(
-                baristaItems, loadedProducts, "PAID", now.plusSeconds(1), cashierName, customerName, remainingPaid
+                baristaItems, loadedProducts, "PAID", now.plusSeconds(1), staff1, customerName, remainingPaid
             ));
         }
 
@@ -298,7 +298,7 @@ public class OrderService {
         Map<Long, Product> loadedProducts,
         String status,
         LocalDateTime now,
-        String cashierName,
+        String staff1,
         String customerName,
         BigDecimal paid
     ) {
@@ -310,7 +310,7 @@ public class OrderService {
         order.setPaymentMethod("CASH");
         order.setOrderType("TAKE_OUT");
         order.setOrderSource("COUNTER_SALE");
-        order.setCashierName(cashierName);
+        order.setStaff1(staff1);
         order.setPaidAt(now);
         if ("PAID".equals(status)) {
             order.setPrepareAfter(lunchHoldUntil(now));
@@ -419,16 +419,16 @@ public class OrderService {
         order.setStatus("PAID");
         order.setPaidAt(paidAt);
         order.setPrepareAfter(lunchHoldUntil(paidAt));
-        if (request != null && request.getCashierName() != null && !request.getCashierName().isBlank()) {
-            String cashierName = request.getCashierName().trim();
-            validateCashierOrBarista(cashierName);
-            order.setCashierName(cashierName);
+        if (request != null && request.getStaff1() != null && !request.getStaff1().isBlank()) {
+            String staff1 = request.getStaff1().trim();
+            validateScheduledStaff(staff1);
+            order.setStaff1(staff1);
         }
         return toResponse(orderRepository.save(order));
     }
 
     @Transactional
-    public OrderResponse payOnline(Long id, MultipartFile receipt, BigDecimal amountPaid, String cashierName) {
+    public OrderResponse payOnline(Long id, MultipartFile receipt, BigDecimal amountPaid, String staff1) {
         Order order = findPendingPaymentOrder(id);
         if (receipt == null || receipt.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Receipt photo is required for online payment.");
@@ -461,16 +461,16 @@ public class OrderService {
         order.setStatus("PAID");
         order.setPaidAt(paidAt);
         order.setPrepareAfter(lunchHoldUntil(paidAt));
-        if (cashierName != null && !cashierName.isBlank()) {
-            String trimmedName = cashierName.trim();
-            validateCashierOrBarista(trimmedName);
-            order.setCashierName(trimmedName);
+        if (staff1 != null && !staff1.isBlank()) {
+            String trimmedName = staff1.trim();
+            validateScheduledStaff(trimmedName);
+            order.setStaff1(trimmedName);
         }
         return toResponse(orderRepository.save(order));
     }
 
     @Transactional
-    public OrderResponse notifyOrder(Long id, String baristaName) {
+    public OrderResponse notifyOrder(Long id, String staff2) {
         Order order = findOrderOrThrow(id);
         if (!"PAID".equalsIgnoreCase(order.getStatus())) {
             throw new ResponseStatusException(
@@ -480,14 +480,14 @@ public class OrderService {
         }
         verifyNotHeldForPreparation(order);
         order.setStatus("READY");
-        if (baristaName != null && !baristaName.isBlank()) {
-            order.setBaristaName(baristaName.trim());
+        if (staff2 != null && !staff2.isBlank()) {
+            order.setStaff2(staff2.trim());
         }
         return toResponse(orderRepository.save(order));
     }
 
     @Transactional
-    public OrderResponse completeOrder(Long id, String baristaName) {
+    public OrderResponse completeOrder(Long id, String staff2) {
         Order order = findOrderOrThrow(id);
         String status = order.getStatus();
         if (!"PAID".equalsIgnoreCase(status) && !"READY".equalsIgnoreCase(status)) {
@@ -499,8 +499,8 @@ public class OrderService {
         verifyNotHeldForPreparation(order);
         order.setStatus("COMPLETED");
         order.setCompletedAt(LocalDateTime.now());
-        if (baristaName != null && !baristaName.isBlank()) {
-            order.setBaristaName(baristaName.trim());
+        if (staff2 != null && !staff2.isBlank()) {
+            order.setStaff2(staff2.trim());
         }
         return toResponse(orderRepository.save(order));
     }
@@ -779,14 +779,11 @@ public class OrderService {
         return null;
     }
 
-    private void validateCashierOrBarista(String staffName) {
-        boolean valid =
-            staffShiftRepository.existsByStaffNameIgnoreCaseAndRole(staffName, "CASHIER") ||
-            staffShiftRepository.existsByStaffNameIgnoreCaseAndRole(staffName, "BARISTA");
-        if (!valid) {
+    private void validateScheduledStaff(String staffName) {
+        if (!staffShiftRepository.existsByStaffNameIgnoreCase(staffName)) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                "Name must match a Cashier or Barista staff member."
+                "Name must match a staff member."
             );
         }
     }
@@ -859,8 +856,8 @@ public class OrderService {
             order.getPaidAt(),
             order.getPrepareAfter(),
             order.getCompletedAt(),
-            order.getCashierName(),
-            order.getBaristaName(),
+            order.getStaff1(),
+            order.getStaff2(),
             order.getTotalAmount(),
             order.getAmountPaid(),
             order.getChangeAmount(),

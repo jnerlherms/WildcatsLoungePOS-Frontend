@@ -14,9 +14,9 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
@@ -26,6 +26,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class StaffScheduleService {
+
+    private static final String STAFF_1_SLOT = "staff1";
+    private static final String STAFF_2_SLOT = "staff2";
 
     private final StaffShiftRepository shiftRepository;
     private final StaffAttendanceRepository attendanceRepository;
@@ -45,7 +48,7 @@ public class StaffScheduleService {
 
     public List<StaffShiftResponse> getShifts(LocalDate date) {
         LocalDate targetDate = date != null ? date : LocalDate.now();
-        return shiftRepository.findByShiftDateOrderByRoleAscStartTimeAsc(targetDate)
+        return shiftRepository.findByShiftDateOrderByStartTimeAsc(targetDate)
             .stream()
             .map(this::toResponse)
             .toList();
@@ -65,7 +68,7 @@ public class StaffScheduleService {
         if (endDate.isBefore(startDate)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "End date must not be before start date.");
         }
-        return shiftRepository.findByShiftDateBetweenOrderByShiftDateAscRoleAscStartTimeAsc(startDate, endDate)
+        return shiftRepository.findByShiftDateBetweenOrderByShiftDateAscStartTimeAsc(startDate, endDate)
             .stream()
             .map(this::toResponse)
             .toList();
@@ -75,32 +78,21 @@ public class StaffScheduleService {
     public StaffShiftResponse createShift(StaffShiftRequest request) {
         validateShiftRequest(request);
 
-        String role = normalizeRole(request.getRole());
         LocalDate shiftDate = request.getShiftDate();
         LocalTime startTime = request.getStartTime();
         LocalTime endTime = request.getEndTime();
-
-        boolean overlaps = shiftRepository.findByShiftDateAndRoleOrderByStartTimeAsc(shiftDate, role)
-            .stream()
-            .anyMatch(shift -> startTime.isBefore(shift.getEndTime()) && endTime.isAfter(shift.getStartTime()));
-        if (overlaps) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Another " + role.toLowerCase() + " shift already overlaps this time range."
-            );
-        }
-
         String staffName = request.getStaffName().trim();
+
+        validateNoOverlap(shiftDate, staffName, startTime, endTime, null);
         validateDailyHourCap(shiftDate, staffName, startTime, endTime);
 
         StaffShift shift = new StaffShift();
         shift.setShiftDate(shiftDate);
-        shift.setRole(role);
         shift.setStaffName(staffName);
         shift.setStartTime(startTime);
         shift.setEndTime(endTime);
         shift.setColor(normalizeColor(request.getColor()));
-        staffUserService.getOrCreateForRoster(staffName, role);
+        staffUserService.getOrCreateForRoster(staffName);
         return toResponse(shiftRepository.save(shift));
     }
 
@@ -110,32 +102,20 @@ public class StaffScheduleService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shift not found: " + id));
         validateShiftRequest(request);
 
-        String role = normalizeRole(request.getRole());
         LocalDate shiftDate = request.getShiftDate();
         LocalTime startTime = request.getStartTime();
         LocalTime endTime = request.getEndTime();
-
-        boolean overlaps = shiftRepository.findByShiftDateAndRoleOrderByStartTimeAsc(shiftDate, role)
-            .stream()
-            .filter(existing -> !existing.getId().equals(id))
-            .anyMatch(existing -> startTime.isBefore(existing.getEndTime()) && endTime.isAfter(existing.getStartTime()));
-        if (overlaps) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Another " + role.toLowerCase() + " shift already overlaps this time range."
-            );
-        }
-
         String staffName = request.getStaffName().trim();
+
+        validateNoOverlap(shiftDate, staffName, startTime, endTime, id);
         validateDailyHourCap(shiftDate, staffName, startTime, endTime, id);
 
         shift.setShiftDate(shiftDate);
-        shift.setRole(role);
         shift.setStaffName(staffName);
         shift.setStartTime(startTime);
         shift.setEndTime(endTime);
         shift.setColor(normalizeColor(request.getColor()));
-        staffUserService.getOrCreateForRoster(staffName, role);
+        staffUserService.getOrCreateForRoster(staffName);
         return toResponse(shiftRepository.save(shift));
     }
 
@@ -144,15 +124,10 @@ public class StaffScheduleService {
         StaffShift shift = shiftRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shift not found: " + id));
 
-        StaffAttendance open = attendanceRepository
-            .findFirstByAttendanceDateAndRoleAndTimeOutIsNullOrderByTimeInDesc(
-                shift.getShiftDate(),
-                shift.getRole()
-            );
+        StaffAttendance open = findOpenByName(shift.getShiftDate(), shift.getStaffName());
         if (open != null) {
-            boolean isScheduledStaff = sameName(open.getStaffName(), shift.getStaffName());
             boolean hasRemainingShift = shiftRepository
-                .findByShiftDateAndRoleOrderByStartTimeAsc(shift.getShiftDate(), shift.getRole())
+                .findByShiftDateOrderByStartTimeAsc(shift.getShiftDate())
                 .stream()
                 .filter(item -> !item.getId().equals(id))
                 .anyMatch(item ->
@@ -160,7 +135,7 @@ public class StaffScheduleService {
                     !open.getTimeIn().isBefore(item.getStartTime()) &&
                     open.getTimeIn().isBefore(item.getEndTime())
                 );
-            if (isScheduledStaff || !hasRemainingShift) {
+            if (!hasRemainingShift) {
                 LocalTime timeOut = LocalTime.now();
                 if (timeOut.isBefore(open.getTimeIn())) {
                     timeOut = open.getTimeIn();
@@ -183,15 +158,15 @@ public class StaffScheduleService {
         shiftRepository.flush();
 
         LocalDate monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        String[] cashiers = { "Anna", "Ben", "Anna", "Ben", "Anna" };
-        String[] baristas = { "Rob", "Mia", "Rob", "Mia", "Rob" };
+        String[] firstStaff = { "Anna", "Rob", "Mia", "Ben", "Anna" };
+        String[] secondStaff = { "Rob", "Mia", "Ben", "Anna", "Rob" };
 
         for (int day = 0; day < 5; day++) {
             LocalDate date = monday.plusDays(day);
-            createShift(buildMockRequest(date, "CASHIER", cashiers[day], "08:00", "12:00"));
-            createShift(buildMockRequest(date, "CASHIER", cashiers[day], "13:00", "19:00"));
-            createShift(buildMockRequest(date, "BARISTA", baristas[day], "08:00", "12:00"));
-            createShift(buildMockRequest(date, "BARISTA", baristas[day], "13:00", "19:00"));
+            createShift(buildMockRequest(date, firstStaff[day], "08:00", "12:00"));
+            createShift(buildMockRequest(date, firstStaff[day], "13:00", "19:00"));
+            createShift(buildMockRequest(date, secondStaff[day], "08:00", "12:00"));
+            createShift(buildMockRequest(date, secondStaff[day], "13:00", "19:00"));
         }
 
         return getShifts(monday);
@@ -201,25 +176,60 @@ public class StaffScheduleService {
         LocalDate today = LocalDate.now();
         LocalTime now = LocalTime.now();
         autoClockOutAfterSevenPm(today, now);
-        boolean hasOverrides = today.equals(dutyOverrideDate);
+        List<StaffAttendance> openRecords = attendanceRepository
+            .findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(today)
+            .stream()
+            .filter(record -> !record.getTimeIn().isAfter(now))
+            .toList();
+
         Map<String, String> active = new LinkedHashMap<>();
-        for (String role : List.of("CASHIER", "BARISTA")) {
-            String overrideName = hasOverrides ? dutyOverrides.get(role) : null;
-            if (overrideName != null && !overrideName.isBlank()) {
-                StaffAttendance openAttendance = attendanceRepository
-                    .findFirstByAttendanceDateAndRoleAndTimeOutIsNullOrderByTimeInDesc(today, role);
-                if (openAttendance != null && sameName(openAttendance.getStaffName(), overrideName)) {
-                    active.put(role, overrideName);
-                } else {
-                    dutyOverrides.remove(role);
-                    active.put(role, findActiveName(today, now, role));
-                }
-            } else {
-                active.put(role, findActiveName(today, now, role));
-            }
+        if (openRecords.isEmpty()) {
+            return active;
         }
-        active.entrySet().removeIf(entry -> entry.getValue() == null || entry.getValue().isBlank());
+
+        boolean hasOverrides = today.equals(dutyOverrideDate);
+        final String overrideStaff1 = hasOverrides ? resolveOverride(STAFF_1_SLOT, openRecords) : null;
+        final String overrideStaff2 = hasOverrides ? resolveOverride(STAFF_2_SLOT, openRecords) : null;
+
+        // Any timed-in staff can be assigned to either station.
+        List<StaffAttendance> unassigned = new ArrayList<>(openRecords);
+        if (overrideStaff1 != null) {
+            unassigned.removeIf(record -> sameName(record.getStaffName(), overrideStaff1));
+        }
+        if (overrideStaff2 != null) {
+            unassigned.removeIf(record -> sameName(record.getStaffName(), overrideStaff2));
+        }
+
+        String staff1 = overrideStaff1;
+        String staff2 = overrideStaff2;
+        if (staff1 == null && !unassigned.isEmpty()) {
+            staff1 = unassigned.remove(0).getStaffName();
+        }
+        if (staff2 == null && !unassigned.isEmpty()) {
+            staff2 = unassigned.remove(0).getStaffName();
+        }
+
+        if (staff1 != null && !staff1.isBlank()) {
+            active.put(STAFF_1_SLOT, staff1);
+        }
+        if (staff2 != null && !staff2.isBlank()) {
+            active.put(STAFF_2_SLOT, staff2);
+        }
         return active;
+    }
+
+    private String resolveOverride(String slot, List<StaffAttendance> openRecords) {
+        String name = dutyOverrides.get(slot);
+        if (name == null || name.isBlank()) {
+            return null;
+        }
+        boolean timedIn = openRecords.stream()
+            .anyMatch(record -> sameName(record.getStaffName(), name));
+        if (!timedIn) {
+            dutyOverrides.remove(slot);
+            return null;
+        }
+        return name;
     }
 
     public Map<String, String> getDutyOverrides() {
@@ -230,60 +240,102 @@ public class StaffScheduleService {
     }
 
     @Transactional
-    public Map<String, String> setDutyOverride(String cashierName, String baristaName, boolean clearCashier, boolean clearBarista) {
+    public Map<String, String> setDutyOverride(
+        String staff1,
+        String staff2,
+        boolean clearStaff1,
+        boolean clearStaff2
+    ) {
         LocalDate today = LocalDate.now();
         LocalTime now = LocalTime.now();
         if (!today.equals(dutyOverrideDate)) {
             dutyOverrides.clear();
             dutyOverrideDate = today;
         }
-        if (clearCashier) {
-            dutyOverrides.remove("CASHIER");
-        } else if (cashierName != null) {
-            String trimmed = cashierName.trim();
-            dutyOverrides.put("CASHIER", trimmed);
-            syncDutyAttendance(today, now, "CASHIER", trimmed);
+
+        // Snapshot who is currently shown in each station so that clearing a
+        // station also works when no explicit override was set.
+        Map<String, String> current = getActiveStaff();
+
+        if (clearStaff1) {
+            clearDutySlot(STAFF_1_SLOT, current.get(STAFF_1_SLOT), today, now);
+        } else if (staff1 != null) {
+            updateDutySlot(STAFF_1_SLOT, staff1, current.get(STAFF_1_SLOT), today, now);
         }
-        if (clearBarista) {
-            dutyOverrides.remove("BARISTA");
-        } else if (baristaName != null) {
-            String trimmed = baristaName.trim();
-            dutyOverrides.put("BARISTA", trimmed);
-            syncDutyAttendance(today, now, "BARISTA", trimmed);
+
+        if (clearStaff2) {
+            clearDutySlot(STAFF_2_SLOT, current.get(STAFF_2_SLOT), today, now);
+        } else if (staff2 != null) {
+            updateDutySlot(STAFF_2_SLOT, staff2, current.get(STAFF_2_SLOT), today, now);
         }
         return getActiveStaff();
     }
 
-    private void syncDutyAttendance(LocalDate today, LocalTime now, String role, String staffName) {
-        StaffAttendance open = attendanceRepository
-            .findFirstByAttendanceDateAndRoleAndTimeOutIsNullOrderByTimeInDesc(today, role);
-        if (staffName.isEmpty()) {
-            if (open != null) {
-                open.setTimeOut(now.isBefore(open.getTimeIn()) ? open.getTimeIn() : now);
-                open.setOverridden(true);
-                attendanceRepository.save(open);
-            }
+    private void updateDutySlot(
+        String slot,
+        String rawName,
+        String currentName,
+        LocalDate today,
+        LocalTime now
+    ) {
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.isEmpty()) {
+            clearDutySlot(slot, currentName, today, now);
             return;
         }
-        if (open != null) {
-            if (sameName(open.getStaffName(), staffName)) {
-                if (!Boolean.TRUE.equals(open.getOverridden())) {
-                    open.setOverridden(true);
-                    attendanceRepository.save(open);
-                }
-                return;
-            }
-            open.setTimeOut(now.isBefore(open.getTimeIn()) ? open.getTimeIn() : now);
-            open.setOverridden(true);
-            attendanceRepository.save(open);
+        dutyOverrides.put(slot, name);
+        ensureTimedIn(today, now, name);
+    }
+
+    private void clearDutySlot(String slot, String currentName, LocalDate today, LocalTime now) {
+        String previous = dutyOverrides.remove(slot);
+        if (previous == null || previous.isBlank()) {
+            previous = currentName;
+        }
+        if (previous == null || previous.isBlank()) {
+            return;
+        }
+        // Keep the staff member timed in while they still cover the other station.
+        if (sameName(previous, dutyOverrides.get(otherSlot(slot)))) {
+            return;
+        }
+        clockOutByName(today, now, previous);
+    }
+
+    private String otherSlot(String slot) {
+        return STAFF_1_SLOT.equals(slot) ? STAFF_2_SLOT : STAFF_1_SLOT;
+    }
+
+    private void ensureTimedIn(LocalDate today, LocalTime now, String staffName) {
+        if (findOpenByName(today, staffName) != null) {
+            return;
         }
         StaffAttendance attendance = new StaffAttendance();
         attendance.setAttendanceDate(today);
-        attendance.setRole(role);
         attendance.setStaffName(staffName);
         attendance.setTimeIn(now);
         attendance.setOverridden(true);
         attendanceRepository.save(attendance);
+    }
+
+    private StaffAttendance findOpenByName(LocalDate date, String staffName) {
+        return attendanceRepository
+            .findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(date)
+            .stream()
+            .filter(record -> sameName(record.getStaffName(), staffName))
+            .findFirst()
+            .orElse(null);
+    }
+
+    private boolean clockOutByName(LocalDate date, LocalTime timeOut, String staffName) {
+        StaffAttendance open = findOpenByName(date, staffName);
+        if (open == null) {
+            return false;
+        }
+        open.setTimeOut(timeOut.isBefore(open.getTimeIn()) ? open.getTimeIn() : timeOut);
+        open.setOverridden(true);
+        attendanceRepository.save(open);
+        return true;
     }
 
     public Map<String, String> clearDutyOverrides() {
@@ -320,61 +372,87 @@ public class StaffScheduleService {
     @Transactional
     public synchronized StaffAttendanceResponse clockIn(StaffAttendanceRequest request) {
         validateAttendanceRequest(request);
-        String requestedRole = normalizeRole(request.getRole());
         String staffName = request.getStaffName().trim();
         LocalDate today = LocalDate.now();
         LocalTime now = LocalTime.now();
         autoClockOutAfterSevenPm(today, now);
-        String role = resolveStaffRole(staffName, requestedRole, today);
-        validateRosterStaff(staffName, role);
-        staffUserService.verifyPin(staffName, role, request.getPin());
+        validateRosterStaff(staffName);
+        staffUserService.verifyPin(staffName, request.getPin());
 
-        if (attendanceRepository.existsByAttendanceDateAndRoleAndTimeOutIsNull(today, role)) {
+        // Many staff may be timed in at once. Only the same staff member
+        // cannot have two open records.
+        if (hasOpenAttendance(today, staffName)) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                ("CASHIER".equals(role) ? "Cashier" : "Barista") +
-                    " is already timed in. Clock out first."
+                staffName + " is already timed in. Clock out first."
             );
         }
 
         StaffAttendance attendance = new StaffAttendance();
         attendance.setAttendanceDate(today);
-        attendance.setRole(role);
         attendance.setStaffName(staffName);
         attendance.setTimeIn(now);
         return toAttendanceResponse(attendanceRepository.save(attendance));
     }
 
+    private boolean hasOpenAttendance(LocalDate date, String staffName) {
+        return attendanceRepository
+            .findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(date)
+            .stream()
+            .anyMatch(record -> sameName(record.getStaffName(), staffName));
+    }
+
     @Transactional
     public StaffAttendanceResponse clockOut(StaffAttendanceRequest request) {
         validateAttendanceRequest(request);
-        String requestedRole = normalizeRole(request.getRole());
         LocalDate today = LocalDate.now();
         LocalTime now = LocalTime.now();
-        String requestedName = request.getStaffName() != null ? request.getStaffName().trim() : "";
-        String role = requestedName.isEmpty()
-            ? requestedRole
-            : resolveStaffRole(requestedName, requestedRole, today);
+        String requestedName = request.getStaffName().trim();
 
-        StaffAttendance open = attendanceRepository
-            .findFirstByAttendanceDateAndRoleAndTimeOutIsNullOrderByTimeInDesc(today, role);
+        StaffAttendance open = findOpenAttendance(today, requestedName);
         if (open == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No active " + role.toLowerCase() + " time in found.");
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "No active time in found for " + requestedName + "."
+            );
         }
-        String targetName = requestedName.isEmpty() ? open.getStaffName() : requestedName;
-        if (!sameName(targetName, open.getStaffName())) {
+        if (!sameName(requestedName, open.getStaffName())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name does not match active staff.");
         }
-        staffUserService.verifyPin(targetName, role, request.getPin());
+        staffUserService.verifyPin(open.getStaffName(), request.getPin());
         if (now.isBefore(open.getTimeIn())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Time out must be after time in.");
         }
         open.setTimeOut(now);
         StaffAttendance saved = attendanceRepository.save(open);
-        if (today.equals(dutyOverrideDate) && sameName(dutyOverrides.get(role), saved.getStaffName())) {
-            dutyOverrides.remove(role);
-        }
+        removeDutyOverridesFor(saved);
         return toAttendanceResponse(saved);
+    }
+
+    private StaffAttendance findOpenAttendance(LocalDate date, String staffName) {
+        if (staffName == null || staffName.isBlank()) {
+            return null;
+        }
+        return attendanceRepository
+            .findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(date)
+            .stream()
+            .filter(record -> sameName(record.getStaffName(), staffName))
+            .findFirst()
+            .orElse(null);
+    }
+
+    private void removeDutyOverridesFor(StaffAttendance attendance) {
+        if (attendance == null || attendance.getAttendanceDate() == null
+            || dutyOverrideDate == null
+            || !attendance.getAttendanceDate().equals(dutyOverrideDate)) {
+            return;
+        }
+        if (sameName(dutyOverrides.get(STAFF_1_SLOT), attendance.getStaffName())) {
+            dutyOverrides.remove(STAFF_1_SLOT);
+        }
+        if (sameName(dutyOverrides.get(STAFF_2_SLOT), attendance.getStaffName())) {
+            dutyOverrides.remove(STAFF_2_SLOT);
+        }
     }
 
     @Transactional
@@ -382,7 +460,6 @@ public class StaffScheduleService {
         if (request == null || request.getStaffName() == null || request.getStaffName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Staff name is required.");
         }
-        String role = normalizeRole(request.getRole());
         String staffName = request.getStaffName().trim();
         LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
         LocalTime timeIn = request.getTimeIn() != null ? request.getTimeIn() : LocalTime.now();
@@ -390,16 +467,14 @@ public class StaffScheduleService {
         if (timeOut != null && timeOut.isBefore(timeIn)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Time out must be after time in.");
         }
-        if (timeOut == null && attendanceRepository.existsByAttendanceDateAndRoleAndTimeOutIsNull(date, role)) {
+        if (timeOut == null && hasOpenAttendance(date, staffName)) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                ("CASHIER".equals(role) ? "Cashier" : "Barista") +
-                    " is already timed in on " + date + ". Override time out first."
+                staffName + " is already timed in on " + date + ". Override time out first."
             );
         }
         StaffAttendance attendance = new StaffAttendance();
         attendance.setAttendanceDate(date);
-        attendance.setRole(role);
         attendance.setStaffName(staffName);
         attendance.setTimeIn(timeIn);
         attendance.setTimeOut(timeOut);
@@ -428,14 +503,22 @@ public class StaffScheduleService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Staff member is already timed out.");
             }
         } else {
-            String role = normalizeRole(request.getRole());
             LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
-            open = attendanceRepository
-                .findFirstByAttendanceDateAndRoleAndTimeOutIsNullOrderByTimeInDesc(date, role);
+            String staffName = request.getStaffName() != null ? request.getStaffName().trim() : "";
+            if (!staffName.isEmpty()) {
+                open = findOpenByName(date, staffName);
+            } else {
+                List<StaffAttendance> openRecords = attendanceRepository
+                    .findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(date);
+                open = openRecords.isEmpty() ? null : openRecords.get(openRecords.size() - 1);
+            }
             if (open == null) {
+                String label = staffName.isEmpty()
+                    ? "active time in"
+                    : "active time in for " + staffName;
                 throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "No active " + role.toLowerCase(Locale.ROOT) + " time in found on " + date + "."
+                    "No " + label + " found on " + date + "."
                 );
             }
         }
@@ -445,9 +528,7 @@ public class StaffScheduleService {
         open.setTimeOut(timeOut);
         open.setOverridden(true);
         StaffAttendance saved = attendanceRepository.save(open);
-        if (saved.getAttendanceDate().equals(dutyOverrideDate) && sameName(dutyOverrides.get(saved.getRole()), saved.getStaffName())) {
-            dutyOverrides.remove(saved.getRole());
-        }
+        removeDutyOverridesFor(saved);
         return toAttendanceResponse(saved);
     }
 
@@ -460,9 +541,6 @@ public class StaffScheduleService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attendance record not found."));
         if (request.getStaffName() != null && !request.getStaffName().isBlank()) {
             attendance.setStaffName(request.getStaffName().trim());
-        }
-        if (request.getRole() != null && !request.getRole().isBlank()) {
-            attendance.setRole(normalizeRole(request.getRole()));
         }
         if (request.getAttendanceDate() != null) {
             attendance.setAttendanceDate(request.getAttendanceDate());
@@ -493,9 +571,7 @@ public class StaffScheduleService {
             .stream()
             .filter(attendance -> attendance.getTimeOut() == null)
             .filter(attendance -> !attendance.getTimeIn().isAfter(autoOut))
-            .filter(attendance -> !(hasOverrides
-                && dutyOverrides.containsKey(attendance.getRole())
-                && !dutyOverrides.get(attendance.getRole()).isEmpty()))
+            .filter(attendance -> !(hasOverrides && isDutyOverrideStaff(attendance.getStaffName())))
             .toList();
         if (openRecords.isEmpty()) {
             return;
@@ -509,28 +585,26 @@ public class StaffScheduleService {
         attendanceRepository.saveAll(openRecords);
     }
 
-    private String findActiveName(LocalDate date, LocalTime time, String role) {
-        List<StaffAttendance> open = attendanceRepository
-            .findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(date);
-        String roleName = open.stream()
-            .filter(record -> role.equals(record.getRole()))
-            .filter(record -> !record.getTimeIn().isAfter(time))
-            .map(StaffAttendance::getStaffName)
-            .findFirst()
-            .orElse("");
-        if (!roleName.isEmpty()) {
-            return roleName;
-        }
-        return "";
+    private boolean isDutyOverrideStaff(String staffName) {
+        return dutyOverrides.values().stream()
+            .anyMatch(name -> sameName(name, staffName));
     }
 
     private StaffAttendance findAttendanceForShift(StaffShift shift) {
-        return attendanceRepository.findByAttendanceDateAndRoleOrderByTimeInAsc(shift.getShiftDate(), shift.getRole())
+        List<StaffAttendance> overlapping = attendanceRepository
+            .findByAttendanceDateOrderByTimeInAsc(shift.getShiftDate())
             .stream()
             .filter(attendance -> attendance.getTimeIn().isBefore(shift.getEndTime()))
-            .filter(attendance -> attendance.getTimeOut() == null || attendance.getTimeOut().isAfter(shift.getStartTime()))
+            .filter(attendance ->
+                attendance.getTimeOut() == null ||
+                attendance.getTimeOut().isAfter(shift.getStartTime())
+            )
+            .toList();
+        // Prefer the scheduled staff, then any covering staff.
+        return overlapping.stream()
+            .filter(attendance -> sameName(attendance.getStaffName(), shift.getStaffName()))
             .findFirst()
-            .orElse(null);
+            .orElse(overlapping.isEmpty() ? null : overlapping.get(0));
     }
 
     private void validateShiftRequest(StaffShiftRequest request) {
@@ -541,12 +615,36 @@ public class StaffScheduleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Staff name is required.");
         }
         if (request.getStartTime() == null || request.getEndTime() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Shift start and end times are required.");
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Shift start and end times are required."
+            );
         }
         if (!request.getEndTime().isAfter(request.getStartTime())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Shift end time must be after start time.");
         }
-        normalizeRole(request.getRole());
+    }
+
+    private void validateNoOverlap(
+        LocalDate shiftDate,
+        String staffName,
+        LocalTime startTime,
+        LocalTime endTime,
+        Long excludeId
+    ) {
+        boolean overlaps = shiftRepository.findByShiftDateOrderByStartTimeAsc(shiftDate)
+            .stream()
+            .filter(shift -> sameName(shift.getStaffName(), staffName))
+            .filter(shift -> excludeId == null || !shift.getId().equals(excludeId))
+            .anyMatch(shift ->
+                startTime.isBefore(shift.getEndTime()) && endTime.isAfter(shift.getStartTime())
+            );
+        if (overlaps) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                staffName + " already has a shift overlapping this time range."
+            );
+        }
     }
 
     private void validateAttendanceRequest(StaffAttendanceRequest request) {
@@ -555,48 +653,13 @@ public class StaffScheduleService {
         }
     }
 
-    private void validateRosterStaff(String staffName, String role) {
-        boolean inRoster =
-            shiftRepository.existsByStaffNameIgnoreCaseAndRole(staffName, "CASHIER") ||
-            shiftRepository.existsByStaffNameIgnoreCaseAndRole(staffName, "BARISTA");
-        if (!inRoster) {
+    private void validateRosterStaff(String staffName) {
+        if (!shiftRepository.existsByStaffNameIgnoreCase(staffName)) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 staffName + " is not in the staff schedule."
             );
         }
-    }
-
-    private String resolveStaffRole(String staffName, String requestedRole, LocalDate date) {
-        List<StaffShift> shifts = shiftRepository.findByStaffNameIgnoreCase(staffName);
-        if (shifts.isEmpty()) {
-            return requestedRole;
-        }
-        String preferred = String.valueOf(requestedRole).trim().toUpperCase(Locale.ROOT);
-        StaffShift shift = shifts.stream()
-            .filter(item -> date.equals(item.getShiftDate()))
-            .filter(item -> preferred.equals(String.valueOf(item.getRole()).trim().toUpperCase(Locale.ROOT)))
-            .findFirst()
-            .orElseGet(() -> shifts.stream()
-                .filter(item -> date.equals(item.getShiftDate()))
-                .findFirst()
-                .orElseGet(() -> shifts.stream()
-                    .filter(item -> preferred.equals(String.valueOf(item.getRole()).trim().toUpperCase(Locale.ROOT)))
-                    .findFirst()
-                    .orElse(shifts.get(0))));
-        String resolved = String.valueOf(shift.getRole()).trim().toUpperCase(Locale.ROOT);
-        return "BARISTA".equals(resolved) ? "BARISTA" : "CASHIER";
-    }
-
-    private String normalizeRole(String role) {
-        if (role == null || role.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Role must be CASHIER or BARISTA.");
-        }
-        String normalized = role.trim().toUpperCase();
-        if (!"CASHIER".equals(normalized) && !"BARISTA".equals(normalized)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Role must be CASHIER or BARISTA.");
-        }
-        return normalized;
     }
 
     private String normalizeColor(String color) {
@@ -643,14 +706,12 @@ public class StaffScheduleService {
 
     private StaffShiftRequest buildMockRequest(
         LocalDate date,
-        String role,
         String staffName,
         String startTime,
         String endTime
     ) {
         StaffShiftRequest request = new StaffShiftRequest();
         request.setShiftDate(date);
-        request.setRole(role);
         request.setStaffName(staffName);
         request.setStartTime(LocalTime.parse(startTime));
         request.setEndTime(LocalTime.parse(endTime));
@@ -672,7 +733,6 @@ public class StaffScheduleService {
         return new StaffShiftResponse(
             shift.getId(),
             shift.getShiftDate(),
-            shift.getRole(),
             shift.getStaffName(),
             shift.getStartTime(),
             shift.getEndTime(),
@@ -687,7 +747,6 @@ public class StaffScheduleService {
         return new StaffAttendanceResponse(
             attendance.getId(),
             attendance.getAttendanceDate(),
-            attendance.getRole(),
             attendance.getStaffName(),
             attendance.getTimeIn(),
             attendance.getTimeOut(),

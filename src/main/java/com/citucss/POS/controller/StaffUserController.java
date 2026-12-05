@@ -1,12 +1,13 @@
 package com.citucss.POS.controller;
 
 import com.citucss.POS.dto.ManagerSessionResponse;
+import com.citucss.POS.dto.StaffSessionResponse;
 import com.citucss.POS.dto.StaffUserLoginRequest;
 import com.citucss.POS.dto.StaffUserResponse;
 import com.citucss.POS.service.ManagerSessionService;
+import com.citucss.POS.service.StaffSessionService;
 import com.citucss.POS.service.StaffUserService;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -17,22 +18,40 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/staff-users")
-@CrossOrigin(origins = "http://localhost:5173")
 public class StaffUserController {
     private final StaffUserService staffUserService;
     private final ManagerSessionService managerSessionService;
+    private final StaffSessionService staffSessionService;
 
     public StaffUserController(
         StaffUserService staffUserService,
-        ManagerSessionService managerSessionService
+        ManagerSessionService managerSessionService,
+        StaffSessionService staffSessionService
     ) {
         this.staffUserService = staffUserService;
         this.managerSessionService = managerSessionService;
+        this.staffSessionService = staffSessionService;
     }
 
     @PostMapping("/login")
-    public StaffUserResponse login(@RequestBody StaffUserLoginRequest request) {
-        return staffUserService.login(request);
+    public StaffSessionResponse login(@RequestBody StaffUserLoginRequest request) {
+        StaffUserResponse user = staffUserService.login(request);
+        return staffSessionService.create(user);
+    }
+
+    @GetMapping("/staff-session")
+    public StaffSessionResponse staffSession(
+        @RequestHeader(value = ManagerSessionService.TOKEN_HEADER, required = false) String authorization
+    ) {
+        return staffSessionService.validate(authorization);
+    }
+
+    @PostMapping("/staff-logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void staffLogout(
+        @RequestHeader(value = ManagerSessionService.TOKEN_HEADER, required = false) String authorization
+    ) {
+        staffSessionService.invalidate(authorization);
     }
 
     @PostMapping("/manager-login")

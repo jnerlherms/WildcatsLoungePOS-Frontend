@@ -40,11 +40,11 @@ public class Order {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
-    @Column(name = "cashier_name", length = 100)
-    private String cashierName;
+    @Column(name = "staff1", length = 100)
+    private String staff1;
 
-    @Column(name = "barista_name", length = 100)
-    private String baristaName;
+    @Column(name = "staff2", length = 100)
+    private String staff2;
 
     @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
     private BigDecimal totalAmount;
@@ -137,20 +137,20 @@ public class Order {
         this.completedAt = completedAt;
     }
 
-    public String getCashierName() {
-        return cashierName;
+    public String getStaff1() {
+        return staff1;
     }
 
-    public void setCashierName(String cashierName) {
-        this.cashierName = cashierName;
+    public void setStaff1(String staff1) {
+        this.staff1 = staff1;
     }
 
-    public String getBaristaName() {
-        return baristaName;
+    public String getStaff2() {
+        return staff2;
     }
 
-    public void setBaristaName(String baristaName) {
-        this.baristaName = baristaName;
+    public void setStaff2(String staff2) {
+        this.staff2 = staff2;
     }
 
     public BigDecimal getTotalAmount() {

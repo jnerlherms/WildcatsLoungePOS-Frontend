@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { posApi } from "./api/posApi";
+import { BACKEND_BASE, posApi } from "./api/posApi";
 import AttendancePanel from "./components/AttendancePanel";
-import BaristaQueue from "./components/BaristaQueue";
+import OrderQueue from "./components/OrderQueue";
 import CashierDashboard from "./components/CashierDashboard";
 import CustomerMenu from "./components/CustomerMenu";
 import ManagerDashboard from "./components/ManagerDashboard";
@@ -10,7 +10,7 @@ import StaffSchedule from "./components/StaffSchedule";
 
 const OPERATION_VIEWS = [
   { id: "cashier", path: "/cashier", label: "Cashier Dashboard" },
-  { id: "barista", path: "/barista", label: "Barista Queue" },
+  { id: "barista", path: "/barista", label: "Order Queue" },
   { id: "attendance", path: "/time", label: "Time In / Out" },
 ];
 
@@ -196,7 +196,7 @@ export default function App() {
       setPendingVoidCount((voidTicketData || []).length);
     } catch (err) {
       setConnectionError(
-        `Cannot reach Spring Boot API at http://localhost:8080 (${err.message})`
+        `Cannot reach Spring Boot API at ${BACKEND_BASE} (${err.message})`
       );
     } finally {
       if (!silent) setLoading(false);
@@ -225,7 +225,7 @@ export default function App() {
       }));
       setOrderDashboard(dashboardData);
     } catch {
-      setConnectionError("Cannot reach Spring Boot API at http://localhost:8080");
+      setConnectionError(`Cannot reach Spring Boot API at ${BACKEND_BASE}`);
     } finally {
       ordersRequestRef.current = false;
     }
@@ -424,7 +424,55 @@ export default function App() {
     }
   };
 
-  const handleStaffLogout = () => {
+  useEffect(() => {
+    if (activeView === "menu" || !staffSession?.token) return;
+    const onExpired = (event) => {
+      const path = event?.detail?.path || "";
+      if (path.includes("/staff-users/session")) return; // manager session handled in ManagerDashboard
+      localStorage.removeItem(STAFF_SESSION_KEY);
+      setStaffSession(null);
+      setLoginPin("");
+      setLoginError("This account was logged in on another device. Please log in again.");
+    };
+    window.addEventListener("pos-auth-expired", onExpired);
+    return () => window.removeEventListener("pos-auth-expired", onExpired);
+  }, [activeView, staffSession]);
+
+  useEffect(() => {
+    if (activeView === "menu") return;
+    if (staffSession && !staffSession.token) {
+      localStorage.removeItem(STAFF_SESSION_KEY);
+      setStaffSession(null);
+      setLoginPin("");
+      setLoginError("Please log in again to continue.");
+      return;
+    }
+    if (!staffSession?.token) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const valid = await posApi.validateStaffSession();
+        if (!cancelled && valid) {
+          localStorage.setItem(STAFF_SESSION_KEY, JSON.stringify(valid));
+          setStaffSession((prev) => ({ ...(prev || {}), ...valid }));
+        }
+      } catch {
+        if (cancelled) return;
+        localStorage.removeItem(STAFF_SESSION_KEY);
+        setStaffSession(null);
+        setLoginPin("");
+        setLoginError("This account was logged in on another device. Please log in again.");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeView, staffSession?.token]);
+
+  const handleStaffLogout = async () => {
+    try {
+      await posApi.logoutStaffSession();
+    } catch {
+      // ignore
+    }
     localStorage.removeItem(STAFF_SESSION_KEY);
     setStaffSession(null);
     setLoginPin("");
@@ -496,7 +544,7 @@ export default function App() {
             <span className="subtitle">
               {isCustomerMenu
                 ? "Freshly brewed - Pay at the counter"
-                : "QR Order - Counter Pay - Barista Queue"}
+                : "QR Order - Counter Pay - Order Queue"}
             </span>
           </div>
         </div>
@@ -589,7 +637,7 @@ export default function App() {
             />
           )
         ) : activeView === "barista" ? (
-          <BaristaQueue orders={orders} onRefresh={loadAll} />
+          <OrderQueue orders={orders} onRefresh={loadAll} />
         ) : activeView === "attendance" ? (
           <AttendancePanel />
         ) : activeView === "schedule" ? (

@@ -16,7 +16,6 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,7 +27,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/orders")
-@CrossOrigin(origins = "http://localhost:5173")
 public class OrderController {
 
     private final OrderService orderService;
@@ -98,25 +96,25 @@ public class OrderController {
         @PathVariable Long id,
         @RequestParam("receipt") MultipartFile receipt,
         @RequestParam(value = "amountPaid", required = false) BigDecimal amountPaid,
-        @RequestParam(value = "cashierName", required = false) String cashierName
+        @RequestParam(value = "staff1", required = false) String staff1
     ) {
-        return orderService.payOnline(id, receipt, amountPaid, cashierName);
+        return orderService.payOnline(id, receipt, amountPaid, staff1);
     }
 
     @PostMapping("/{id}/notify")
     public OrderResponse notifyOrder(
         @PathVariable Long id,
-        @RequestParam(value = "baristaName", required = false) String baristaName
+        @RequestParam(value = "staff2", required = false) String staff2
     ) {
-        return orderService.notifyOrder(id, baristaName);
+        return orderService.notifyOrder(id, staff2);
     }
 
     @PostMapping("/{id}/complete")
     public OrderResponse completeOrder(
         @PathVariable Long id,
-        @RequestParam(value = "baristaName", required = false) String baristaName
+        @RequestParam(value = "staff2", required = false) String staff2
     ) {
-        return orderService.completeOrder(id, baristaName);
+        return orderService.completeOrder(id, staff2);
     }
 
     @PostMapping("/{id}/void")

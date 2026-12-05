@@ -2,16 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { posApi } from "../api/posApi";
 import {
   formatStaffOnDuty,
-  getCashierBaristaNames,
+  getScheduledStaffNames,
   getTodayIso,
   isLunchBreakAt,
-  isRoleCover,
-  isRoleOvertime,
+  isCover,
+  isOvertime,
 } from "../utils/staffStatus";
 import CounterSale from "./CounterSale";
 import DatePicker from "./DatePicker";
 import FilterSelect from "./FilterSelect";
 import OrderHistory from "./OrderHistory";
+import Toast, { ToastContainer } from "./Toast";
 
 const formatMoney = (value) => "\u20B1" + Number(value || 0).toFixed(2);
 
@@ -83,7 +84,7 @@ const isToday = (value) => {
   );
 };
 
-function PendingOrderCard({ order, onUpdated, cashierName }) {
+function PendingOrderCard({ order, onUpdated, staff1 }) {
   const [method, setMethod] = useState(order.paymentMethod || "CASH");
   const [cashAmount, setCashAmount] = useState("");
   const [receiptFile, setReceiptFile] = useState(null);
@@ -112,7 +113,7 @@ function PendingOrderCard({ order, onUpdated, cashierName }) {
   };
 
   const lunchBreak = isLunchBreakAt(new Date(now));
-  const canPay = Boolean(cashierName) || lunchBreak;
+  const canPay = Boolean(staff1);
   const parsedCash = Number(cashAmount || 0);
   const total = Number(order.totalAmount || 0);
   const change = Math.max(0, parsedCash - total);
@@ -121,7 +122,7 @@ function PendingOrderCard({ order, onUpdated, cashierName }) {
   const handleCashSubmit = async (e) => {
     e.preventDefault();
     if (!canPay) {
-      setError("No cashier is timed in.");
+      setError("Confirm the staff handling payment first.");
       return;
     }
     if (parsedCash < total) {
@@ -131,7 +132,7 @@ function PendingOrderCard({ order, onUpdated, cashierName }) {
     setBusy(true);
     setError("");
     try {
-      await posApi.payCash(order.id, Number(parsedCash.toFixed(2)), cashierName);
+      await posApi.payCash(order.id, Number(parsedCash.toFixed(2)), staff1);
       await onUpdated();
     } catch (err) {
       setError(err.message);
@@ -143,7 +144,7 @@ function PendingOrderCard({ order, onUpdated, cashierName }) {
   const handleOnlineSubmit = async (e) => {
     e.preventDefault();
     if (!canPay) {
-      setError("No cashier is timed in.");
+      setError("Confirm the staff handling payment first.");
       return;
     }
     if (!receiptFile) {
@@ -153,7 +154,7 @@ function PendingOrderCard({ order, onUpdated, cashierName }) {
     setBusy(true);
     setError("");
     try {
-      await posApi.payOnline(order.id, receiptFile, total, cashierName);
+      await posApi.payOnline(order.id, receiptFile, total, staff1);
       await onUpdated();
     } catch (err) {
       setError(err.message);
@@ -234,12 +235,10 @@ function PendingOrderCard({ order, onUpdated, cashierName }) {
 
       {error && <div className="alert error">{error}</div>}
       {!canPay && (
-        <div className="alert info">No cashier is timed in. Payment is disabled.</div>
-      )}
-      {lunchBreak && !cashierName && (
         <div className="alert info">
-          Lunch break: enter the Cashier or Barista handling payment. Drinks
-          start preparing at 1:00 PM.
+          {lunchBreak
+            ? "Lunch break: enter the staff handling payment and press Confirm. Drinks start preparing at 1:00 PM."
+            : "No cashier is timed in. Payment is disabled."}
         </div>
       )}
 
@@ -438,7 +437,36 @@ export function SalesSummaryPanel({ canPickDate = true }) {
 
       {error && <div className="alert error">{error}</div>}
 
-      {summary && (
+      {loading && !summary ? (
+        <div className="summary-content">
+          <div className="kpi-grid">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="kpi-card skeleton-block" style={{ minHeight: "110px" }} />
+            ))}
+          </div>
+          <h3>Top Selling Items</h3>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Quantity Sold</th>
+                  <th>Revenue</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[1, 2, 3].map((i) => (
+                  <tr key={i}>
+                    <td><div className="skeleton-block" style={{ width: "120px", height: "20px" }} /></td>
+                    <td><div className="skeleton-block" style={{ width: "50px", height: "20px" }} /></td>
+                    <td><div className="skeleton-block" style={{ width: "80px", height: "20px" }} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : summary && (
         <div className="summary-content">
           <div className="kpi-grid">
             <div className="kpi-card highlight">
@@ -525,12 +553,14 @@ export default function CashierDashboard({
 }) {
   const [cleanupNotice, setCleanupNotice] = useState("");
   const [cleaningUp, setCleaningUp] = useState(false);
-  const [cashierName, setCashierName] = useState("");
+  const [staff1, setStaff1] = useState("");
   const [staffOnDuty, setStaffOnDuty] = useState("");
   const [cashierOvertime, setCashierOvertime] = useState(false);
   const [cashierCover, setCashierCover] = useState(false);
   const [lunchStaffName, setLunchStaffName] = useState("");
   const [lunchStaffNames, setLunchStaffNames] = useState([]);
+  const [lunchStaffConfirmed, setLunchStaffConfirmed] = useState(false);
+  const [staffNameNoticeDismissed, setStaffNameNoticeDismissed] = useState(true);
   const [now, setNow] = useState(Date.now());
   const [orderRefreshToken, setOrderRefreshToken] = useState(0);
 
@@ -550,18 +580,18 @@ export default function CashierDashboard({
           posApi.getAttendance(today),
         ]);
         if (cancelled) return;
-        const name = active?.CASHIER || active?.BARISTA || "";
-        setCashierName(name);
+        const name = active?.staff1 || active?.staff2 || "";
+        setStaff1(name);
         setStaffOnDuty(formatStaffOnDuty(active));
         setCashierOvertime(
-          isRoleOvertime("CASHIER", name, shifts || [], attendance || [])
+          isOvertime(name, shifts || [], attendance || [])
         );
         setCashierCover(
-          isRoleCover("CASHIER", name, shifts || [], attendance || [])
+          isCover(name, shifts || [], attendance || [])
         );
       } catch {
         if (!cancelled) {
-          setCashierName("");
+          setStaff1("");
           setStaffOnDuty("");
           setCashierOvertime(false);
           setCashierCover(false);
@@ -581,7 +611,7 @@ export default function CashierDashboard({
     posApi
       .getAllShifts()
       .then((shifts) => {
-        if (!cancelled) setLunchStaffNames(getCashierBaristaNames(shifts || []));
+        if (!cancelled) setLunchStaffNames(getScheduledStaffNames(shifts || []));
       })
       .catch(() => {
         if (!cancelled) setLunchStaffNames([]);
@@ -620,16 +650,43 @@ export default function CashierDashboard({
   }, [subTab, onRefresh]);
 
   const lunchBreak = isLunchBreakAt(new Date(now));
-  const needsLunchStaffName = lunchBreak && !cashierName;
+  const needsLunchStaffName = lunchBreak && !staff1;
   const lunchStaffNameValid = lunchStaffNames.some(
     (name) =>
       name.toLowerCase() === lunchStaffName.trim().toLowerCase()
   );
-  const paymentCashierName =
-    cashierName ||
-    (needsLunchStaffName && lunchStaffNameValid
+  const paymentStaff1 =
+    staff1 ||
+    (needsLunchStaffName && lunchStaffConfirmed && lunchStaffNameValid
       ? lunchStaffName.trim()
       : "");
+  const showStaffNameNotice =
+    needsLunchStaffName &&
+    Boolean(lunchStaffName.trim()) &&
+    !lunchStaffNameValid &&
+    !staffNameNoticeDismissed;
+
+  const handleLunchStaffNameChange = (value) => {
+    setLunchStaffName(value);
+    setLunchStaffConfirmed(false);
+    setStaffNameNoticeDismissed(true);
+  };
+
+  const handleConfirmLunchStaff = () => {
+    if (!lunchStaffNameValid) {
+      setLunchStaffConfirmed(false);
+      setStaffNameNoticeDismissed(false);
+      return;
+    }
+    setLunchStaffConfirmed(true);
+    setStaffNameNoticeDismissed(true);
+  };
+
+  useEffect(() => {
+    if (!showStaffNameNotice) return undefined;
+    const timer = setTimeout(() => setStaffNameNoticeDismissed(true), 4000);
+    return () => clearTimeout(timer);
+  }, [showStaffNameNotice, lunchStaffName]);
 
   const pendingOrders = orders.filter((o) => o.status === "PENDING_PAYMENT");
   const paidOrders = orders.filter(
@@ -640,13 +697,22 @@ export default function CashierDashboard({
 
   return (
     <div className="dashboard-wrap">
+      {showStaffNameNotice && (
+        <ToastContainer>
+          <Toast
+            message="Name must match a staff member."
+            onClose={() => setStaffNameNoticeDismissed(true)}
+          />
+        </ToastContainer>
+      )}
+
       <div className="kpi-grid">
         <div className="kpi-card highlight">
           <span className="kpi-label">Awaiting Payment</span>
           <span className="kpi-value">{pendingOrders.length}</span>
         </div>
         <div className="kpi-card">
-          <span className="kpi-label">In Barista Queue</span>
+          <span className="kpi-label">In Order Queue</span>
           <span className="kpi-value">{paidOrders.length}</span>
         </div>
         <div className="kpi-card">
@@ -683,7 +749,7 @@ export default function CashierDashboard({
             All Orders
           </button>
           <span className="muted subnav-note">
-            In Barista Queue: <strong>{paidOrders.length}</strong> paid
+            In Order Queue: <strong>{paidOrders.length}</strong> paid
           </span>
         </div>
       )}
@@ -693,26 +759,35 @@ export default function CashierDashboard({
           <div className="counter-toolbar">
             {needsLunchStaffName ? (
               <div className="lunch-staff-group">
-                <label className="field staff-field">
-                  <span>Staff/s on Duty (Lunch Break)</span>
-                  <input
-                    className="input"
-                    list="lunch-staff-names"
-                    placeholder="Cashier or Barista name"
-                    value={lunchStaffName}
-                    onChange={(e) => setLunchStaffName(e.target.value)}
-                  />
-                  <datalist id="lunch-staff-names">
-                    {lunchStaffNames.map((name) => (
-                      <option key={name} value={name} />
-                    ))}
-                  </datalist>
-                </label>
-                {lunchStaffName && !lunchStaffNameValid && (
-                  <div className="alert error">
-                    Name must match a Cashier or Barista staff member.
-                  </div>
-                )}
+                <div className="lunch-staff-row">
+                  <label className="field staff-field">
+                    <span>Staff/s on Duty (Lunch Break)</span>
+                    <input
+                      className="input"
+                      list="lunch-staff-names"
+                      placeholder="Staff name"
+                      value={lunchStaffName}
+                      onChange={(e) =>
+                        handleLunchStaffNameChange(e.target.value)
+                      }
+                    />
+                    <datalist id="lunch-staff-names">
+                      {lunchStaffNames.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </label>
+                  <button
+                    type="button"
+                    className={`btn ${
+                      lunchStaffConfirmed ? "btn-success" : "btn-primary"
+                    }`}
+                    onClick={handleConfirmLunchStaff}
+                    disabled={!lunchStaffName.trim() || lunchStaffConfirmed}
+                  >
+                    {lunchStaffConfirmed ? "Confirmed" : "Confirm"}
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="field staff-field">
@@ -738,18 +813,20 @@ export default function CashierDashboard({
                 </div>
               </div>
             )}
-            <span className="muted">
-              Unpaid orders automatically expire after 15 minutes and return
-              items to stock.
-            </span>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={handleCleanupUnpaid}
-              disabled={cleaningUp}
-            >
-              {cleaningUp ? "Cleaning..." : "Clean Up Unpaid (15m+)"}
-            </button>
+            <div className="counter-toolbar-actions">
+              <span className="muted">
+                Unpaid orders automatically expire after 15 minutes and return
+                items to stock.
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleCleanupUnpaid}
+                disabled={cleaningUp}
+              >
+                {cleaningUp ? "Cleaning..." : "Clean Up Unpaid (15m+)"}
+              </button>
+            </div>
           </div>
 
           {cleanupNotice && <div className="alert info">{cleanupNotice}</div>}
@@ -768,7 +845,7 @@ export default function CashierDashboard({
                 <PendingOrderCard
                   key={order.id}
                   order={order}
-                  cashierName={paymentCashierName}
+                  staff1={paymentStaff1}
                   onUpdated={() => onRefresh(false)}
                 />
               ))}
@@ -782,6 +859,11 @@ export default function CashierDashboard({
           products={products}
           categories={categories}
           onRefresh={onRefresh}
+          lunchStaffName={lunchStaffName}
+          lunchStaffNames={lunchStaffNames}
+          lunchStaffConfirmed={lunchStaffConfirmed}
+          onLunchStaffNameChange={handleLunchStaffNameChange}
+          onConfirmLunchStaff={handleConfirmLunchStaff}
         />
       )}
 

@@ -1,6 +1,7 @@
 package com.citucss.POS.config;
 
 import com.citucss.POS.service.ManagerSessionService;
+import com.citucss.POS.service.StaffSessionService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,12 +14,17 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 public class ManagerSessionFilter extends OncePerRequestFilter {
-    private static final String EXPIRED_BODY = "{\"message\":\"Manager session expired. Please log in again.\"}";
+    private static final String EXPIRED_BODY = "{\"message\":\"Session expired. Please log in again.\"}";
 
     private final ManagerSessionService managerSessionService;
+    private final StaffSessionService staffSessionService;
 
-    public ManagerSessionFilter(ManagerSessionService managerSessionService) {
+    public ManagerSessionFilter(
+        ManagerSessionService managerSessionService,
+        StaffSessionService staffSessionService
+    ) {
         this.managerSessionService = managerSessionService;
+        this.staffSessionService = staffSessionService;
     }
 
     @Override
@@ -30,38 +36,82 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
         String method = request.getMethod();
         String path = request.getServletPath();
 
-        if ("OPTIONS".equalsIgnoreCase(method) || isPublicRead(method, path) || !isProtected(path)) {
+        if ("OPTIONS".equalsIgnoreCase(method)) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        try {
-            managerSessionService.validateUser(request.getHeader(ManagerSessionService.TOKEN_HEADER));
-            filterChain.doFilter(request, response);
-        } catch (Exception ex) {
-            String origin = request.getHeader("Origin");
-            if ("http://localhost:5173".equals(origin)) {
-                response.setHeader("Access-Control-Allow-Origin", origin);
-                response.setHeader("Vary", "Origin");
+        String auth = request.getHeader(ManagerSessionService.TOKEN_HEADER);
+        boolean hasBearer = auth != null && auth.startsWith("Bearer ") && !auth.substring(7).trim().isEmpty();
+
+        // Manager-only protected endpoints require a valid manager session.
+        if (isManagerProtected(path, method)) {
+            try {
+                managerSessionService.validateUser(auth);
+                filterChain.doFilter(request, response);
+                return;
+            } catch (Exception ex) {
+                reject(request, response);
+                return;
             }
-            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-            response.getWriter().write(EXPIRED_BODY);
         }
+
+        // For other API requests, if a token is present it must be valid
+        // (manager or staff). This enforces single-device staff login kickout.
+        if (hasBearer && !isPublicAuthEndpoint(path)) {
+            boolean valid = isValidManager(auth) || isValidStaff(auth);
+            if (!valid) {
+                reject(request, response);
+                return;
+            }
+        }
+
+        filterChain.doFilter(request, response);
     }
 
-    private boolean isPublicRead(String method, String path) {
-        if (!"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)) {
+    private boolean isValidManager(String auth) {
+        try {
+            managerSessionService.validateUser(auth);
+            return true;
+        } catch (Exception e) {
             return false;
         }
-        return path.startsWith("/api/categories")
-            || path.startsWith("/api/products")
-            || path.startsWith("/api/shifts")
-            || path.startsWith("/api/void-tickets");
     }
 
-    private boolean isProtected(String path) {
+    private boolean isValidStaff(String auth) {
+        try {
+            staffSessionService.validateUser(auth);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void reject(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String origin = request.getHeader("Origin");
+        if (origin != null && !origin.isBlank()) {
+            response.setHeader("Access-Control-Allow-Origin", origin);
+            response.setHeader("Vary", "Origin");
+        }
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write(EXPIRED_BODY);
+    }
+
+    private boolean isPublicAuthEndpoint(String path) {
+        return path.equals("/api/staff-users/login")
+            || path.equals("/api/staff-users/manager-login")
+            || path.equals("/api/staff-users/staff-session")
+            || path.equals("/api/staff-users/session");
+    }
+
+    private boolean isManagerProtected(String path, String method) {
+        if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
+            // GET reads are not manager-protected (public reads / staff UI)
+            if (path.equals("/api/staff-users/session")) return true;
+            return false;
+        }
         if (path.equals("/api/staff-users/session")) {
             return true;
         }

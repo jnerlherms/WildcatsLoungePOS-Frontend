@@ -5,7 +5,7 @@ import java.util.List;
 
 public class CounterSaleRequest {
     private List<OrderItemRequest> items;
-    private String cashierName;
+    private String staff1;
     private String customerName;
     private BigDecimal amountPaid;
 
@@ -17,12 +17,12 @@ public class CounterSaleRequest {
         this.items = items;
     }
 
-    public String getCashierName() {
-        return cashierName;
+    public String getStaff1() {
+        return staff1;
     }
 
-    public void setCashierName(String cashierName) {
-        this.cashierName = cashierName;
+    public void setStaff1(String staff1) {
+        this.staff1 = staff1;
     }
 
     public String getCustomerName() {

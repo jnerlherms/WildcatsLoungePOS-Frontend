@@ -151,6 +151,56 @@ const shiftSegments = (shift) => {
   return segments.filter((segment) => segment.endSlot > segment.startSlot);
 };
 
+/**
+ * Assign each shift to a lane per day so overlapping shifts render side by
+ * side instead of on top of each other.
+ */
+const assignLanes = (shifts, days) => {
+  const laneByShiftId = new Map();
+  const laneCountByDay = new Map();
+  const startColumnByDay = new Map();
+
+  days.forEach((day) => {
+    const dayShifts = shifts
+      .filter((shift) => shift.shiftDate === day && shiftSegments(shift).length > 0)
+      .sort(
+        (left, right) =>
+          toMinutes(left.startTime) - toMinutes(right.startTime) ||
+          toMinutes(left.endTime) - toMinutes(right.endTime)
+      );
+    const laneEnds = [];
+    dayShifts.forEach((shift) => {
+      const start = toMinutes(shift.startTime);
+      const end = toMinutes(shift.endTime);
+      let lane = laneEnds.findIndex((laneEnd) => laneEnd <= start);
+      if (lane === -1) {
+        lane = laneEnds.length;
+        laneEnds.push(end);
+      } else {
+        laneEnds[lane] = end;
+      }
+      laneByShiftId.set(String(shift.id), lane);
+    });
+    // Ensure every day always has at least 2 lanes so the column width
+    // remains consistent whether 1 or 2 staff members are scheduled.
+    const maxLanes = Math.max(2, laneEnds.length);
+    laneCountByDay.set(day, maxLanes);
+  });
+
+  let column = 2;
+  days.forEach((day) => {
+    startColumnByDay.set(day, column);
+    column += laneCountByDay.get(day);
+  });
+
+  return {
+    laneByShiftId,
+    laneCountByDay,
+    startColumnByDay,
+    columnCount: Math.max(1, column - 2),
+  };
+};
+
 function ScheduleGrid({
   days,
   shifts,
@@ -158,18 +208,17 @@ function ScheduleGrid({
   onEdit,
   fitToContainer = false,
   colorFor = staffColor,
+  loading = false,
 }) {
-  const roles = ["CASHIER", "BARISTA"];
-  const singleDay = days.length === 1;
-  const columnWidth = singleDay ? 150 : 110;
-  const columnCount = days.length * roles.length;
-  const flexibleColumns = fitToContainer || !singleDay;
+  const { laneByShiftId, laneCountByDay, startColumnByDay, columnCount } =
+    useMemo(() => assignLanes(shifts, days), [shifts, days]);
+  const timeColWidth = 135;
+  const flexibleColumns = fitToContainer;
   const gridStyle = {
-    gridTemplateColumns: flexibleColumns
-      ? `150px repeat(${columnCount}, minmax(0, 1fr))`
-      : `150px repeat(${columnCount}, ${columnWidth}px)`,
-    width: flexibleColumns ? "100%" : "max-content",
-    minWidth: flexibleColumns ? 0 : 150 + columnCount * columnWidth,
+    gridTemplateColumns: `${timeColWidth}px repeat(${columnCount}, minmax(0, 1fr))`,
+    width: "100%",
+    minWidth: 0,
+    "--schedule-cols": columnCount,
   };
 
   const renderBlock = (shift, segment, segmentIndex, gridRow, gridColumn) => (
@@ -207,19 +256,18 @@ function ScheduleGrid({
         >
           Time
         </div>
-        {days.map((day, dayIndex) => (
+        {days.map((day) => (
           <div
             key={`day-${day}`}
             className="schedule-head schedule-day-head"
             style={{
               gridRow: "1 / span 2",
-              gridColumn: `${2 + dayIndex * roles.length} / span ${roles.length}`,
+              gridColumn: `${startColumnByDay.get(day)} / span ${laneCountByDay.get(day)}`,
             }}
           >
             {dayLabel(day)}
           </div>
         ))}
-
 
         {HOUR_LABELS.map(([, , label], hourIndex) => {
           const row = 3 + hourIndex * HALF_UNITS_PER_HOUR;
@@ -237,38 +285,65 @@ function ScheduleGrid({
               >
                 {label}
               </div>
-              {days.flatMap((day, dayIndex) =>
-                roles.map((roleName, roleIndex) => (
-                  <div
-                    key={`${day}-${roleName}`}
-                    className={`schedule-cell-base${isLunch ? " lunch" : ""}`}
-                    style={{
-                      gridRow: `${row} / span ${HALF_UNITS_PER_HOUR}`,
-                      gridColumn: 2 + dayIndex * roles.length + roleIndex,
-                    }}
-                  >
-                    {hourIndex === LUNCH_HOUR_INDEX ? "Lunch Break" : ""}
-                  </div>
-                ))
-              )}
+              {days.map((day) => (
+                <div
+                  key={`${day}-cell`}
+                  className={`schedule-cell-base${isLunch ? " lunch" : ""}`}
+                  style={{
+                    gridRow: `${row} / span ${HALF_UNITS_PER_HOUR}`,
+                    gridColumn: `${startColumnByDay.get(day)} / span ${laneCountByDay.get(day)}`,
+                  }}
+                >
+                  {hourIndex === LUNCH_HOUR_INDEX ? "Lunch Break" : ""}
+                </div>
+              ))}
             </Fragment>
           );
         })}
 
-        {shifts.flatMap((shift) => {
-          const dayIndex = days.indexOf(shift.shiftDate);
-          const roleIndex = roles.indexOf(shift.role);
-          if (dayIndex < 0 || roleIndex < 0) return [];
-          return shiftSegments(shift).map((segment, segmentIndex) =>
-            renderBlock(
-              shift,
-              segment,
-              segmentIndex,
-              `${3 + segment.startSlot} / ${3 + segment.endSlot}`,
-              2 + dayIndex * roles.length + roleIndex
-            )
-          );
-        })}
+        {loading ? (
+          days.map((day) => (
+            <div
+              key={`skel-${day}`}
+              className="schedule-block schedule-skeleton-block"
+              style={{
+                gridRow: "3 / 25",
+                gridColumn: `${startColumnByDay.get(day)} / span ${laneCountByDay.get(day)}`,
+              }}
+            />
+          ))
+        ) : (
+          shifts.flatMap((shift) => {
+            const lane = laneByShiftId.get(String(shift.id));
+            const startColumn = startColumnByDay.get(shift.shiftDate);
+            const dayLanes = laneCountByDay.get(shift.shiftDate) || 2;
+            const dayShifts = shifts.filter((s) => s.shiftDate === shift.shiftDate);
+            if (lane === undefined || startColumn === undefined) return [];
+            return shiftSegments(shift).map((segment, segmentIndex) => {
+              const overlappingCount = dayShifts.filter((other) => {
+                const otherSegs = shiftSegments(other);
+                return otherSegs.some(
+                  (seg) =>
+                    seg.startSlot < segment.endSlot &&
+                    seg.endSlot > segment.startSlot
+                );
+              }).length;
+
+              const gridColumn =
+                overlappingCount <= 1
+                  ? `${startColumn} / span ${dayLanes}`
+                  : `${startColumn + lane} / span 1`;
+
+              return renderBlock(
+                shift,
+                segment,
+                segmentIndex,
+                `${3 + segment.startSlot} / ${3 + segment.endSlot}`,
+                gridColumn
+              );
+            });
+          })
+        )}
       </div>
     </div>
   );
@@ -277,13 +352,13 @@ function ScheduleGrid({
 export default function StaffSchedule({ canEdit = false }) {
   const weekDates = getWeekDates(getTodayIso());
   const [day, setDay] = useState("");
-  const [role, setRole] = useState("");
   const [staffName, setStaffName] = useState("");
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("17:00");
   const [colorMode, setColorMode] = useState("AUTO");
   const [customColor, setCustomColor] = useState("#d97706");
   const [shifts, setShifts] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [showAddShift, setShowAddShift] = useState(false);
@@ -291,9 +366,17 @@ export default function StaffSchedule({ canEdit = false }) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [dayFilter, setDayFilter] = useState("");
 
-  const visibleDays = dayFilter ? [dayFilter] : weekDates;
-  const columnWidth = visibleDays.length === 1 ? 150 : 90;
-  const gridWidth = 150 + visibleDays.length * 2 * columnWidth + 2;
+  const visibleDays = useMemo(
+    () => (dayFilter ? [dayFilter] : weekDates),
+    [dayFilter, weekDates]
+  );
+  const layout = useMemo(
+    () => assignLanes(shifts, visibleDays),
+    [shifts, visibleDays]
+  );
+  const timeColWidth = 135;
+  const minSubColWidth = visibleDays.length === 1 ? 140 : 90;
+  const gridWidth = timeColWidth + layout.columnCount * minSubColWidth + 2;
   const controlsGap = 0;
 
   const staffNames = useMemo(
@@ -301,10 +384,7 @@ export default function StaffSchedule({ canEdit = false }) {
       Array.from(
         new Set(
           shifts
-            .filter(
-              (shift) =>
-                visibleDays.includes(shift.shiftDate)
-            )
+            .filter((shift) => visibleDays.includes(shift.shiftDate))
             .map((shift) => shift.staffName)
         )
       ).sort((a, b) => String(a).localeCompare(String(b))),
@@ -312,7 +392,7 @@ export default function StaffSchedule({ canEdit = false }) {
   );
 
   const draftShift = useMemo(() => {
-    if (!day || !role || !staffName.trim() || !startTime || !endTime) {
+    if (!day || !staffName.trim() || !startTime || !endTime) {
       return null;
     }
     if (endTime <= startTime) {
@@ -321,7 +401,6 @@ export default function StaffSchedule({ canEdit = false }) {
     return {
       id: editingShiftId ? `edit-${editingShiftId}` : "draft-shift",
       shiftDate: day,
-      role,
       staffName: staffName.trim(),
       startTime,
       endTime,
@@ -329,7 +408,6 @@ export default function StaffSchedule({ canEdit = false }) {
     };
   }, [
     day,
-    role,
     staffName,
     startTime,
     endTime,
@@ -361,12 +439,15 @@ export default function StaffSchedule({ canEdit = false }) {
   );
 
   const loadShifts = useCallback(async () => {
+    setLoading(true);
     try {
       const week = getWeekDates(getTodayIso());
       const data = await posApi.getWeekShifts(week[0], week[4]);
       setShifts(data || []);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -377,7 +458,6 @@ export default function StaffSchedule({ canEdit = false }) {
   const openAddShift = () => {
     setEditingShiftId(null);
     setDay("");
-    setRole("");
     setColorMode("AUTO");
     setCustomColor("#d97706");
     setStaffName("");
@@ -387,7 +467,6 @@ export default function StaffSchedule({ canEdit = false }) {
   const openEditShift = (shift) => {
     setEditingShiftId(shift.id);
     setDay(shift.shiftDate);
-    setRole(shift.role);
     setStaffName(shift.staffName);
     setStartTime(String(shift.startTime).slice(0, 5));
     setEndTime(String(shift.endTime).slice(0, 5));
@@ -430,7 +509,6 @@ export default function StaffSchedule({ canEdit = false }) {
     setError("");
     const payload = {
       shiftDate: day,
-      role,
       staffName,
       startTime,
       endTime,
@@ -464,7 +542,7 @@ export default function StaffSchedule({ canEdit = false }) {
         <h2>Staff Schedule</h2>
         {canEdit && (
           <span className="muted">
-            Assign who is on Staff 1 and Staff 2 duty for each date and time.
+            Assign staff shifts for each date and time.
           </span>
         )}
       </div>
@@ -486,7 +564,6 @@ export default function StaffSchedule({ canEdit = false }) {
             ]}
           />
         </div>
-
       </div>
 
       {canEdit && (
@@ -504,7 +581,16 @@ export default function StaffSchedule({ canEdit = false }) {
         </div>
       )}
 
-      {staffNames.length > 0 && (
+      {loading ? (
+        <div className="schedule-legend">
+          {[1, 2, 3, 4].map((i) => (
+            <span
+              key={`skel-legend-${i}`}
+              className="schedule-legend-item schedule-skeleton-legend"
+            />
+          ))}
+        </div>
+      ) : staffNames.length > 0 ? (
         <div className="schedule-legend">
           {staffNames.map((name) => (
             <span key={name} className="schedule-legend-item">
@@ -517,7 +603,7 @@ export default function StaffSchedule({ canEdit = false }) {
             </span>
           ))}
         </div>
-      )}
+      ) : null}
 
       <ScheduleGrid
         days={visibleDays}
@@ -525,6 +611,7 @@ export default function StaffSchedule({ canEdit = false }) {
         canEdit={canEdit}
         onEdit={openEditShift}
         colorFor={colorFor}
+        loading={loading}
       />
 
       {showAddShift && canEdit && (
@@ -546,104 +633,88 @@ export default function StaffSchedule({ canEdit = false }) {
 
             <form onSubmit={handleSubmit}>
               <div className="add-shift-modal-body">
-              <div className="modal-form-grid">
-                <div className="field">
-                  <span>Day</span>
-                  <FilterSelect
-                    value={day}
-                    onChange={setDay}
-                    ariaLabel="Day"
-                    options={[
-                      { value: "", label: "Day not selected" },
-                      ...weekDates.map((date) => ({
-                        value: date,
-                        label: dayLabel(date),
-                      })),
-                    ]}
-                  />
-                </div>
-                <div className="field">
-                  <span>Role</span>
-                  <FilterSelect
-                    value={role}
-                    onChange={setRole}
-                    ariaLabel="Role"
-                    options={[
-                      { value: "", label: "Role not selected" },
-                      { value: "CASHIER", label: "Staff 1" },
-                      { value: "BARISTA", label: "Staff 2" },
-                    ]}
-                  />
-                </div>
-                <label className="field">
-                  <span>Staff Name</span>
-                  <input
-                    type="text"
-                    className="input"
-                    placeholder="e.g. Anna"
-                    value={staffName}
-                    onChange={(e) => setStaffName(e.target.value)}
-                    required
-                  />
-                </label>
-                <div className="field">
-                  <span>Start Time</span>
-                  <FilterSelect
-                    value={startTime}
-                    onChange={setStartTime}
-                    ariaLabel="Start Time"
-                    options={buildTimeOptions(startTime)}
-                  />
-                </div>
-                <div className="field">
-                  <span>End Time</span>
-                  <FilterSelect
-                    value={endTime}
-                    onChange={setEndTime}
-                    ariaLabel="End Time"
-                    options={buildTimeOptions(endTime)}
-                  />
-                </div>
-                <div className="field">
-                  <span>Color</span>
-                  <FilterSelect
-                    value={colorMode}
-                    onChange={setColorMode}
-                    ariaLabel="Color"
-                    options={[
-                      { value: "AUTO", label: "Auto" },
-                      { value: "CUSTOM", label: "Custom" },
-                    ]}
-                  />
-                </div>
-                {colorMode === "CUSTOM" && (
+                <div className="modal-form-grid">
+                  <div className="field">
+                    <span>Day</span>
+                    <FilterSelect
+                      value={day}
+                      onChange={setDay}
+                      ariaLabel="Day"
+                      options={[
+                        { value: "", label: "Day not selected" },
+                        ...weekDates.map((date) => ({
+                          value: date,
+                          label: dayLabel(date),
+                        })),
+                      ]}
+                    />
+                  </div>
                   <label className="field">
-                    <span>Custom Color</span>
+                    <span>Staff Name</span>
                     <input
-                      type="color"
-                      className="input color-input"
-                      value={customColor}
-                      onChange={(e) => setCustomColor(e.target.value)}
+                      type="text"
+                      className="input"
+                      placeholder="e.g. Anna"
+                      value={staffName}
+                      onChange={(e) => setStaffName(e.target.value)}
+                      required
                     />
                   </label>
-                )}
-              </div>
+                  <div className="field">
+                    <span>Start Time</span>
+                    <FilterSelect
+                      value={startTime}
+                      onChange={setStartTime}
+                      ariaLabel="Start Time"
+                      options={buildTimeOptions(startTime)}
+                    />
+                  </div>
+                  <div className="field">
+                    <span>End Time</span>
+                    <FilterSelect
+                      value={endTime}
+                      onChange={setEndTime}
+                      ariaLabel="End Time"
+                      options={buildTimeOptions(endTime)}
+                    />
+                  </div>
+                  <div className="field">
+                    <span>Color</span>
+                    <FilterSelect
+                      value={colorMode}
+                      onChange={setColorMode}
+                      ariaLabel="Color"
+                      options={[
+                        { value: "AUTO", label: "Auto" },
+                        { value: "CUSTOM", label: "Custom" },
+                      ]}
+                    />
+                  </div>
+                  {colorMode === "CUSTOM" && (
+                    <label className="field">
+                      <span>Custom Color</span>
+                      <input
+                        type="color"
+                        className="input color-input"
+                        value={customColor}
+                        onChange={(e) => setCustomColor(e.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
 
-              <div className="schedule-preview">
-                <span className="muted">
-                  {`${day ? dayLabel(day) : "Full week"} • ${
-                    role === "CASHIER" ? "Staff 1" : role === "BARISTA" ? "Staff 2"
-                        : "All roles"
-                  } schedule`}
-                </span>
-                <ScheduleGrid
-                  days={day ? [day] : weekDates}
-                  shifts={previewShifts}
-                  canEdit={false}
-                  fitToContainer
-                  colorFor={colorFor}
-                />
-              </div>
+                <div className="schedule-preview">
+                  <span className="muted">
+                    {`${day ? dayLabel(day) : "Full week"} schedule`}
+                  </span>
+                  <ScheduleGrid
+                    days={day ? [day] : weekDates}
+                    shifts={previewShifts}
+                    canEdit={false}
+                    fitToContainer
+                    colorFor={colorFor}
+                  />
+                </div>
               </div>
 
               <div className="modal-actions">

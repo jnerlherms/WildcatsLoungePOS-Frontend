@@ -5,7 +5,6 @@ import java.time.LocalTime;
 
 public class StaffAttendanceOverrideRequest {
     private Long id;
-    private String role;
     private String staffName;
     private LocalDate attendanceDate;
     private LocalTime timeIn;
@@ -18,14 +17,6 @@ public class StaffAttendanceOverrideRequest {
 
     public void setId(Long id) {
         this.id = id;
-    }
-
-    public String getRole() {
-        return role;
-    }
-
-    public void setRole(String role) {
-        this.role = role;
     }
 
     public String getStaffName() {

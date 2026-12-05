@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,7 +24,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/shifts")
-@CrossOrigin(origins = "http://localhost:5173")
 public class StaffShiftController {
 
     private final StaffScheduleService scheduleService;
@@ -123,11 +121,11 @@ public class StaffShiftController {
 
     @PutMapping("/override/duty")
     public Map<String, String> setDutyOverride(@RequestBody Map<String, Object> body) {
-        String cashierName = body.get("cashierName") != null ? String.valueOf(body.get("cashierName")) : null;
-        String baristaName = body.get("baristaName") != null ? String.valueOf(body.get("baristaName")) : null;
-        boolean clearCashier = Boolean.TRUE.equals(body.get("clearCashier"));
-        boolean clearBarista = Boolean.TRUE.equals(body.get("clearBarista"));
-        return scheduleService.setDutyOverride(cashierName, baristaName, clearCashier, clearBarista);
+        String staff1 = body.get("staff1") != null ? String.valueOf(body.get("staff1")) : null;
+        String staff2 = body.get("staff2") != null ? String.valueOf(body.get("staff2")) : null;
+        boolean clearStaff1 = Boolean.TRUE.equals(body.get("clearStaff1"));
+        boolean clearStaff2 = Boolean.TRUE.equals(body.get("clearStaff2"));
+        return scheduleService.setDutyOverride(staff1, staff2, clearStaff1, clearStaff2);
     }
 
     @DeleteMapping("/override/duty")
