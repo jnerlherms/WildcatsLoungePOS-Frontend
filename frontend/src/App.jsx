@@ -168,11 +168,18 @@ export default function App() {
   };
 
   const toggleSidebar = () => {
+    const isMobile = window.innerWidth <= 900;
+    const opening = !sidebarOpen;
     setSidebarOpen((v) => {
       const next = !v;
       try { localStorage.setItem('pos_sidebar_open', next ? '1' : '0'); } catch {}
       return next;
     });
+    if (isMobile && opening) {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
   };
 
   const openMenuQr = () => {

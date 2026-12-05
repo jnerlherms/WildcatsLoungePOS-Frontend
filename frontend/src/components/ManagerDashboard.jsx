@@ -8,6 +8,7 @@ import StaffSummary from "./StaffSummary";
 import AttendanceHistory from "./AttendanceHistory";
 import AttendanceOverride from "./AttendanceOverride";
 import OrderHistory from "./OrderHistory";
+import VoidTickets from "./VoidTickets";
 
 export default function ManagerDashboard({ products, categories, onRefresh }) {
   const [tab, setTab] = useState("summary");

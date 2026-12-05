@@ -830,8 +830,7 @@ public class OrderService {
     }
 
     private String generateOrderNumber(LocalDateTime now) {
-        int suffix = ThreadLocalRandom.current().nextInt(10, 100);
-        return "O" + ORDER_NUM_TIME.format(now) + "-" + suffix;
+        return "O" + ORDER_NUM_TIME.format(now);
     }
 
     public OrderResponse toResponse(Order order) {

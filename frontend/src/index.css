@@ -2108,7 +2108,7 @@ textarea.input {
   }
 
   .kpi-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
 
   .callout-box,
@@ -3267,6 +3267,28 @@ textarea.input {
 }
 
 @media (max-width: 900px) {
+  .subnav {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+    gap: 0.5rem;
+  }
+
+  .subnav .pill {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+    padding: 0.5rem 0.5rem;
+    font-size: 0.78rem;
+    box-sizing: border-box;
+  }
+
+  .subnav-note {
+    grid-column: 1 / -1;
+    margin-left: 0;
+    text-align: center;
+    font-size: 0.78rem;
+  }
+
   .pending-grid,
   .barista-grid {
     grid-template-columns: 1fr;
