@@ -54,7 +54,12 @@ async function request(path, options = {}) {
   });
 
   if (response.status === 401 && authToken && !isAuthPath(path)) {
-    window.dispatchEvent(new CustomEvent("pos-auth-expired", { detail: { path } }));
+    // Only dispatch auth-expired if this request used the staff session token
+    // or if it specifically hit a manager-session endpoint.
+    const isStaffReq = path.includes("/staff-users/staff-session") || path.includes("/staff-users/staff-logout") || (!path.includes("/staff-users/session") && !path.includes("/staff-users/logout") && !path.includes("/staff-users/manager-login") && readSessionToken(path, options.method) === JSON.parse(localStorage.getItem("pos_staff_session") || "null")?.token);
+    if (isStaffReq) {
+      window.dispatchEvent(new CustomEvent("pos-auth-expired", { detail: { path } }));
+    }
   }
 
   if (response.status === 204) {
