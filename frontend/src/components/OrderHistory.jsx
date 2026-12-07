@@ -14,6 +14,14 @@ const formatDateTime = (value) => {
   return `${dd}/${mm}/${yy} ${time}`;
 };
 
+const SUGGESTED_VOID_REASONS = [
+  "Customer changed mind",
+  "Wrong item ordered",
+  "Incorrect payment / pricing",
+  "Duplicate order",
+  "Customer left / no show",
+];
+
 const badgeForStatus = (status) => {
   if (status === "COMPLETED" || status === "READY") return "success";
   if (status === "PAID") return "info";
@@ -404,8 +412,23 @@ export default function OrderHistory({ onRefresh, refreshToken = 0, todayOnly = 
                   <strong>{voidRequestOrder.orderNumber}</strong>
                 </div>
               </div>
-              <label className="field">
+              <div className="field">
                 <span>Reason:</span>
+                {!viewingRequest && (
+                  <div className="chip-group">
+                    {SUGGESTED_VOID_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        tabIndex={-1}
+                        className="chip-btn"
+                        onClick={() => setVoidReason(r)}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   className="input"
                   value={voidReason}
@@ -415,7 +438,7 @@ export default function OrderHistory({ onRefresh, refreshToken = 0, todayOnly = 
                   readOnly={viewingRequest}
                   rows={4}
                 />
-              </label>
+              </div>
               <div className="modal-actions">
                 <button
                   type="button"
