@@ -52,13 +52,12 @@ export default function OrderHistory({ onRefresh, refreshToken = 0, todayOnly = 
     setLoading(true);
     try {
       if (todayOnly) {
-        const todayIso = new Date().toISOString().slice(0, 10);
-        const data = await posApi.getOrderDashboard(todayIso);
-        const allOrders = [
-          ...(data?.pendingOrders || []),
-          ...(data?.activeOrders || []),
-          ...(data?.completedOrders || []),
-        ];
+        const data = await posApi.getOrders();
+        const todayLabel = new Date().toDateString();
+        const allOrders = (data || []).filter(
+          (order) =>
+            order.createdAt && new Date(order.createdAt).toDateString() === todayLabel
+        );
         allOrders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
         setOrders(allOrders);
         setTotalItems(allOrders.length);
