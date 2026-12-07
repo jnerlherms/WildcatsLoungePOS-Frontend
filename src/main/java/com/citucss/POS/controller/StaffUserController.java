@@ -2,12 +2,10 @@ package com.citucss.POS.controller;
 
 import java.util.List;
 import java.util.Map;
-import com.citucss.POS.dto.ManagerSessionResponse;
 import com.citucss.POS.dto.StaffSessionResponse;
 import com.citucss.POS.dto.StaffUserLoginRequest;
 import com.citucss.POS.dto.StaffUserResponse;
 import com.citucss.POS.exception.RateLimitException;
-import com.citucss.POS.service.ManagerSessionService;
 import com.citucss.POS.service.RateLimitService;
 import com.citucss.POS.service.StaffSessionService;
 import com.citucss.POS.service.StaffUserService;
@@ -30,18 +28,15 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/staff-users")
 public class StaffUserController {
     private final StaffUserService staffUserService;
-    private final ManagerSessionService managerSessionService;
     private final StaffSessionService staffSessionService;
     private final RateLimitService rateLimitService;
 
     public StaffUserController(
         StaffUserService staffUserService,
-        ManagerSessionService managerSessionService,
         StaffSessionService staffSessionService,
         RateLimitService rateLimitService
     ) {
         this.staffUserService = staffUserService;
-        this.managerSessionService = managerSessionService;
         this.staffSessionService = staffSessionService;
         this.rateLimitService = rateLimitService;
     }
@@ -57,7 +52,7 @@ public class StaffUserController {
 
     @GetMapping("/staff-session")
     public StaffSessionResponse staffSession(
-        @RequestHeader(value = ManagerSessionService.TOKEN_HEADER, required = false) String authorization
+        @RequestHeader(value = StaffSessionService.TOKEN_HEADER, required = false) String authorization
     ) {
         return staffSessionService.validate(authorization);
     }
@@ -65,29 +60,9 @@ public class StaffUserController {
     @PostMapping("/staff-logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void staffLogout(
-        @RequestHeader(value = ManagerSessionService.TOKEN_HEADER, required = false) String authorization
+        @RequestHeader(value = StaffSessionService.TOKEN_HEADER, required = false) String authorization
     ) {
         staffSessionService.invalidate(authorization);
-    }
-
-    @PostMapping("/manager-login")
-    public ManagerSessionResponse managerLogin(
-        @RequestBody StaffUserLoginRequest request,
-        HttpServletRequest httpRequest
-    ) {
-        StaffUserLoginRequest managerRequest = new StaffUserLoginRequest();
-        managerRequest.setName(request.getName());
-        managerRequest.setPin(request.getPin());
-        managerRequest.setRole("MANAGER");
-        StaffUserResponse user = authenticate(managerRequest, httpRequest);
-        return managerSessionService.create(user);
-    }
-
-    @GetMapping("/session")
-    public ManagerSessionResponse session(
-        @RequestHeader(value = ManagerSessionService.TOKEN_HEADER, required = false) String authorization
-    ) {
-        return managerSessionService.validate(authorization);
     }
 
     @GetMapping
@@ -134,11 +109,10 @@ public class StaffUserController {
             rateLimitService.clearLoginFailures(name);
             return user;
         } catch (ResponseStatusException ex) {
-            int status = ex.getStatusCode().value();
-            if (
-                status == HttpStatus.UNAUTHORIZED.value() ||
-                status == HttpStatus.FORBIDDEN.value()
-            ) {
+            // Only invalid credentials should count toward lockout. Forbidden
+            // responses such as closed cafe hours or deactivated accounts are
+            // not failed login attempts.
+            if (ex.getStatusCode().value() == HttpStatus.UNAUTHORIZED.value()) {
                 rateLimitService.recordLoginFailure(name, ip);
             }
             throw ex;

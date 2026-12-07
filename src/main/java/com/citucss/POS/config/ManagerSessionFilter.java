@@ -1,7 +1,6 @@
 package com.citucss.POS.config;
 
 import com.citucss.POS.dto.StaffUserResponse;
-import com.citucss.POS.service.ManagerSessionService;
 import com.citucss.POS.service.StaffSessionService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -17,14 +16,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class ManagerSessionFilter extends OncePerRequestFilter {
     private static final String EXPIRED_BODY = "{\"message\":\"Session expired. Please log in again.\"}";
 
-    private final ManagerSessionService managerSessionService;
     private final StaffSessionService staffSessionService;
 
-    public ManagerSessionFilter(
-        ManagerSessionService managerSessionService,
-        StaffSessionService staffSessionService
-    ) {
-        this.managerSessionService = managerSessionService;
+    public ManagerSessionFilter(StaffSessionService staffSessionService) {
         this.staffSessionService = staffSessionService;
     }
 
@@ -42,7 +36,7 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
             return;
         }
 
-        String auth = request.getHeader(ManagerSessionService.TOKEN_HEADER);
+        String auth = request.getHeader(StaffSessionService.TOKEN_HEADER);
         boolean hasBearer = auth != null && auth.startsWith("Bearer ") && !auth.substring(7).trim().isEmpty();
 
         // Admin-only endpoints require a valid staff session with ADMIN role.
@@ -55,54 +49,42 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
                 return;
             }
             if (!hasRole(user.getRole(), "ADMIN")) {
-                rejectForbidden(request, response);
+                rejectForbidden(request, response, "Admin access required.");
                 return;
             }
             filterChain.doFilter(request, response);
             return;
         }
 
-        // Manager-only protected endpoints require a valid manager session.
+        // Manager-only endpoints require a valid staff session with MANAGER or ADMIN role.
         if (isManagerProtected(path, method)) {
+            StaffUserResponse user;
             try {
-                managerSessionService.validateUser(auth);
-                filterChain.doFilter(request, response);
+                user = staffSessionService.validateUser(auth);
+            } catch (Exception ex) {
+                reject(request, response);
                 return;
+            }
+            if (!hasRole(user.getRole(), "MANAGER") && !hasRole(user.getRole(), "ADMIN")) {
+                rejectForbidden(request, response, "Manager access required.");
+                return;
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        // For other API requests, if a token is present it must be valid.
+        // This enforces single-device staff login kickout.
+        if (hasBearer && !isPublicAuthEndpoint(path)) {
+            try {
+                staffSessionService.validateUser(auth);
             } catch (Exception ex) {
                 reject(request, response);
                 return;
             }
         }
 
-        // For other API requests, if a token is present it must be valid
-        // (manager or staff). This enforces single-device staff login kickout.
-        if (hasBearer && !isPublicAuthEndpoint(path)) {
-            boolean valid = isValidManager(auth) || isValidStaff(auth);
-            if (!valid) {
-                reject(request, response);
-                return;
-            }
-        }
-
         filterChain.doFilter(request, response);
-    }
-
-    private boolean isValidManager(String auth) {
-        try {
-            managerSessionService.validateUser(auth);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private boolean isValidStaff(String auth) {
-        try {
-            staffSessionService.validateUser(auth);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private void reject(HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -117,7 +99,11 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
         response.getWriter().write(EXPIRED_BODY);
     }
 
-    private void rejectForbidden(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    private void rejectForbidden(
+        HttpServletRequest request,
+        HttpServletResponse response,
+        String message
+    ) throws IOException {
         String origin = request.getHeader("Origin");
         if (origin != null && !origin.isBlank()) {
             response.setHeader("Access-Control-Allow-Origin", origin);
@@ -126,7 +112,7 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write("{\"message\":\"Admin access required.\"}");
+        response.getWriter().write("{\"message\":\"" + message + "\"}");
     }
 
     private boolean isAdminProtected(String path) {
@@ -137,8 +123,7 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
             return false;
         }
         return !isPublicAuthEndpoint(path)
-            && !path.equals("/api/staff-users/staff-logout")
-            && !path.equals("/api/staff-users/logout");
+            && !path.equals("/api/staff-users/staff-logout");
     }
 
     private boolean hasRole(String roles, String targetRole) {
@@ -155,19 +140,12 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
 
     private boolean isPublicAuthEndpoint(String path) {
         return path.equals("/api/staff-users/login")
-            || path.equals("/api/staff-users/manager-login")
-            || path.equals("/api/staff-users/staff-session")
-            || path.equals("/api/staff-users/session");
+            || path.equals("/api/staff-users/staff-session");
     }
 
     private boolean isManagerProtected(String path, String method) {
         if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
-            // GET reads are not manager-protected (public reads / staff UI)
-            if (path.equals("/api/staff-users/session")) return true;
             return false;
-        }
-        if (path.equals("/api/staff-users/session")) {
-            return true;
         }
         if (path.startsWith("/api/categories") || path.startsWith("/api/products")) {
             return true;

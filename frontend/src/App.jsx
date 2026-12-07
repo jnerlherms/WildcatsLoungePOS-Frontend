@@ -562,9 +562,7 @@ export default function App() {
 
   useEffect(() => {
     if (activeView === "menu" || !staffSession?.token) return;
-    const onExpired = (event) => {
-      const path = event?.detail?.path || "";
-      if (path.includes("/staff-users/session")) return; // manager session handled in ManagerDashboard
+    const onExpired = () => {
       localStorage.removeItem(STAFF_SESSION_KEY);
       setStaffSession(null);
       setLoginPin("");
