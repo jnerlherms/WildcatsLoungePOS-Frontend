@@ -226,6 +226,14 @@ public class StaffUserService {
         return toResponse(staffUserRepository.save(user));
     }
 
+    @Transactional
+    public void deleteUser(Long id) {
+        if (!staffUserRepository.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found.");
+        }
+        staffUserRepository.deleteById(id);
+    }
+
     private void ensureRole(StaffUser user, String role) {
         String before = user.getRole();
         addRoles(user, role);

@@ -7,6 +7,8 @@ public class CounterSaleRequest {
     private List<OrderItemRequest> items;
     private String staff1;
     private String customerName;
+    private String orderType;
+    private String paymentMethod;
     private BigDecimal amountPaid;
 
     public List<OrderItemRequest> getItems() {
@@ -31,6 +33,22 @@ public class CounterSaleRequest {
 
     public void setCustomerName(String customerName) {
         this.customerName = customerName;
+    }
+
+    public String getOrderType() {
+        return orderType;
+    }
+
+    public void setOrderType(String orderType) {
+        this.orderType = orderType;
+    }
+
+    public String getPaymentMethod() {
+        return paymentMethod;
+    }
+
+    public void setPaymentMethod(String paymentMethod) {
+        this.paymentMethod = paymentMethod;
     }
 
     public BigDecimal getAmountPaid() {

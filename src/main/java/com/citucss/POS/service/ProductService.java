@@ -119,9 +119,8 @@ public class ProductService {
         boolean customizable = Boolean.TRUE.equals(request.getCustomizable());
         product.setCustomizable(customizable);
         product.setSizeOption(customizable && !Boolean.FALSE.equals(request.getSizeOption()));
-        product.setTemperatureOption(
-            customizable && !Boolean.FALSE.equals(request.getTemperatureOption())
-        );
+        // Temperature is independent from size/sweetness drink options.
+        product.setTemperatureOption(!Boolean.FALSE.equals(request.getTemperatureOption()));
         product.setSweetnessOption(
             customizable && !Boolean.FALSE.equals(request.getSweetnessOption())
         );
@@ -134,8 +133,7 @@ public class ProductService {
                 : "[]"
         );
         product.setTemperatureOptionsJson(
-            customizable &&
-                !Boolean.FALSE.equals(request.getTemperatureOption()) &&
+            !Boolean.FALSE.equals(request.getTemperatureOption()) &&
                 request.getTemperatureOptionsJson() != null &&
                 !request.getTemperatureOptionsJson().isBlank()
                 ? request.getTemperatureOptionsJson().trim()

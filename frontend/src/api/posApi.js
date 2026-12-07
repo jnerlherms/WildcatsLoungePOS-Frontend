@@ -124,11 +124,18 @@ export const posApi = {
     return request(`/orders/dashboard${qs}`);
   },
   getOrderById: (id) => request(`/orders/${id}`),
-  createCounterSale: (payload) =>
-    request("/orders/counter-sale", {
+  createCounterSale: (payload, receiptFile) => {
+    const formData = new FormData();
+    formData.append(
+      "payload",
+      new Blob([JSON.stringify(payload)], { type: "application/json" })
+    );
+    if (receiptFile) formData.append("receipt", receiptFile);
+    return request("/orders/counter-sale", {
       method: "POST",
-      body: JSON.stringify(payload),
-    }),
+      body: formData,
+    });
+  },
   createOrder: (payload) =>
     request("/orders", { method: "POST", body: JSON.stringify(payload) }),
   payCash: (id, amountPaid, staff1) =>

@@ -75,10 +75,10 @@ public class CategoryService {
 
     private String normalizeType(String type) {
         String value = type == null || type.isBlank() ? "DRINK" : type.trim().toUpperCase();
-        if (!"DRINK".equals(value) && !"PASTRY".equals(value)) {
+        if (!"DRINK".equals(value) && !"PASTRY".equals(value) && !"ADDON".equals(value)) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                "Category type must be DRINK or PASTRY."
+                "Category type must be DRINK, PASTRY, or ADDON."
             );
         }
         return value;

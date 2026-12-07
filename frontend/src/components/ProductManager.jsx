@@ -7,7 +7,7 @@ const defaultSizeOptions = () => [
   { name: "Regular", mode: "BASE", amount: "" },
 ];
 
-const defaultTemperatureOptions = () => ["Hot", "Cold"];
+const defaultTemperatureOptions = () => ["Hot", "Iced"];
 
 const defaultSweetnessOptions = () => ["100%", "75%", "50%", "0%"];
 
@@ -63,7 +63,9 @@ const parseTemperatureOptions = (product) => {
     try {
       const parsed = JSON.parse(product.temperatureOptionsJson);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.filter((opt) => opt === "Hot" || opt === "Cold");
+        return parsed
+          .map((opt) => (opt === "Cold" ? "Iced" : opt))
+          .filter((opt) => opt === "Hot" || opt === "Iced");
       }
     } catch {}
   }
@@ -89,6 +91,13 @@ const isPastryCategory = (categoryId, categories) =>
       category.categoryType === "PASTRY"
   );
 
+const isAddonCategory = (categoryId, categories) =>
+  categories.some(
+    (category) =>
+      String(category.id) === String(categoryId) &&
+      category.categoryType === "ADDON"
+  );
+
 const isStockTrackedCategory = (categoryId, categories) => {
   if (!categoryId) return false;
   const category = categories.find(
@@ -100,11 +109,19 @@ const isStockTrackedCategory = (categoryId, categories) => {
 const isStockTrackedProduct = (product) =>
   product?.category?.categoryType === "PASTRY";
 
+const isAddonProduct = (product) =>
+  product?.category?.categoryType === "ADDON";
+
 const buildPayload = (data, categories) => {
-  const customizable =
-    data.customizable && !isPastryCategory(data.categoryId, categories);
-    const stockTracked = isStockTrackedCategory(data.categoryId, categories);
-    return {
+  const isPastry = isPastryCategory(data.categoryId, categories);
+  const isAddon = isAddonCategory(data.categoryId, categories);
+  const customizable = data.customizable && !isPastry && !isAddon;
+  const stockTracked = isStockTrackedCategory(data.categoryId, categories);
+  const temperatureOptions = (data.temperatureOptions || []).filter(
+    (opt) => opt === "Hot" || opt === "Iced"
+  );
+
+  return {
     sku: data.sku.trim() || null,
     name: data.name.trim(),
     price: Number(data.price),
@@ -113,7 +130,8 @@ const buildPayload = (data, categories) => {
     active: data.active,
     customizable,
     sizeOption: customizable && data.sizeOption !== false,
-    temperatureOption: customizable && data.temperatureOption !== false,
+    // Temperature is configured separately from size/sweetness drink options.
+    temperatureOption: !isPastry && !isAddon && temperatureOptions.length > 0,
     sweetnessOption: customizable && data.sweetnessOption !== false,
     sizeOptionsJson:
       customizable && data.sizeOption !== false
@@ -126,8 +144,8 @@ const buildPayload = (data, categories) => {
           )
         : "[]",
     temperatureOptionsJson:
-      customizable && data.temperatureOption !== false
-        ? JSON.stringify(data.temperatureOptions || [])
+      !isPastry && !isAddon && temperatureOptions.length > 0
+        ? JSON.stringify(temperatureOptions)
         : "[]",
     sweetnessOptionsJson:
       customizable && data.sweetnessOption !== false
@@ -147,6 +165,7 @@ function ProductFields({
   data,
   onChange,
   isPastry,
+  isAddon,
   onSizeOptionChange,
   onAddSizeOption,
   onRemoveSizeOption,
@@ -230,8 +249,34 @@ function ProductFields({
           )}
         </label>
       </div>
-      {!isPastry && (
+      {!isPastry && !isAddon && (
         <>
+          <div className="size-options-editor">
+            <div className="size-options-head">
+              <strong>Temperature</strong>
+              <span className="muted" style={{ fontSize: "0.85rem" }}>
+                Select at least 1
+              </span>
+            </div>
+            <div className="option-checks">
+              {["Hot", "Iced"].map((temp) => (
+                <label className="checkbox-field" key={temp}>
+                  <input
+                    type="checkbox"
+                    checked={(data.temperatureOptions || []).includes(temp)}
+                    onChange={() => onToggleTemperatureOption(temp)}
+                  />
+                  <span>{temp}</span>
+                </label>
+              ))}
+            </div>
+            {(data.temperatureOptions || []).length === 0 && (
+              <p className="muted" style={{ marginTop: "0.5rem" }}>
+                Choose at least one temperature option.
+              </p>
+            )}
+          </div>
+
           <label className="checkbox-field">
             <input
               name="customizable"
@@ -239,7 +284,7 @@ function ProductFields({
               checked={data.customizable}
               onChange={onChange}
             />
-            <span>Enable Drink Options (Sizes, Temp, Sweetness)</span>
+            <span>Enable Drink Options (Sizes, Sweetness)</span>
           </label>
           {data.customizable && (
             <>
@@ -252,15 +297,6 @@ function ProductFields({
                     onChange={onChange}
                   />
                   <span>Size</span>
-                </label>
-                <label className="checkbox-field">
-                  <input
-                    name="temperatureOption"
-                    type="checkbox"
-                    checked={data.temperatureOption !== false}
-                    onChange={onChange}
-                  />
-                  <span>Temperature</span>
                 </label>
                 <label className="checkbox-field">
                   <input
@@ -339,27 +375,6 @@ function ProductFields({
                   </p>
                 </div>
               )}
-              {data.temperatureOption !== false && (
-                <div className="size-options-editor">
-                  <div className="size-options-head">
-                    <strong>Temperature Options</strong>
-                  </div>
-                  <div className="option-checks">
-                    {["Hot", "Cold"].map((temp) => (
-                      <label className="checkbox-field" key={temp}>
-                        <input
-                          type="checkbox"
-                          checked={(data.temperatureOptions || []).includes(
-                            temp
-                          )}
-                          onChange={() => onToggleTemperatureOption(temp)}
-                        />
-                        <span>{temp}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
               {data.sweetnessOption !== false && (
                 <div className="size-options-editor">
                   <div className="size-options-head">
@@ -424,6 +439,7 @@ export default function ProductManager({ products, categories, onRefresh }) {
   const [editData, setEditData] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [addMode, setAddMode] = useState("product"); // "product" | "addon"
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [editError, setEditError] = useState("");
@@ -513,6 +529,12 @@ export default function ProductManager({ products, categories, onRefresh }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const isPastry = isPastryCategory(formData.categoryId, categories);
+    const isAddon = isAddonCategory(formData.categoryId, categories);
+    if (!isPastry && !isAddon && !(formData.temperatureOptions || []).length) {
+      setError("Select at least one temperature option (Hot or Iced).");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -529,6 +551,12 @@ export default function ProductManager({ products, categories, onRefresh }) {
   const handleEditSubmit = async (e) => {
     e.preventDefault();
     if (!editingId) return;
+    const isPastry = isPastryCategory(editData.categoryId, categories);
+    const isAddon = isAddonCategory(editData.categoryId, categories);
+    if (!isPastry && !isAddon && !(editData.temperatureOptions || []).length) {
+      setEditError("Select at least one temperature option (Hot or Iced).");
+      return;
+    }
     setSaving(true);
     setEditError("");
     try {
@@ -545,9 +573,16 @@ export default function ProductManager({ products, categories, onRefresh }) {
     }
   };
 
-  const openAdd = () => {
+  const openAdd = (mode = "product") => {
     setEditingId(null);
-    setFormData(emptyForm);
+    setAddMode(mode);
+    const addonCategory = categories.find((c) => c.categoryType === "ADDON");
+    setFormData({
+      ...emptyForm,
+      categoryId: mode === "addon" && addonCategory ? String(addonCategory.id) : "",
+      temperatureOptions: mode === "addon" ? [] : defaultTemperatureOptions(),
+      temperatureOption: mode !== "addon",
+    });
     setError("");
     setAdding(true);
   };
@@ -605,6 +640,73 @@ export default function ProductManager({ products, categories, onRefresh }) {
     }
   };
 
+  const addonProducts = products.filter(isAddonProduct);
+  const regularProducts = products.filter((p) => !isAddonProduct(p));
+
+  const renderProductRows = (rows, colSpan) => {
+    if (rows.length === 0) {
+      return (
+        <tr>
+          <td colSpan={colSpan} className="center muted">
+            No products found.
+          </td>
+        </tr>
+      );
+    }
+    return rows.map((product) => (
+      <tr key={product.id}>
+        <td>{product.sku || "—"}</td>
+        <td>{product.name}</td>
+        <td>{product.category?.name || "Uncategorized"}</td>
+        <td>₱{Number(product.price).toFixed(2)}</td>
+        <td>
+          {product.customizable ? (
+            <span className="badge info">
+              {[
+                product.sizeOption !== false && "Size",
+                product.temperatureOption !== false && "Temp",
+                product.sweetnessOption !== false && "Sweetness",
+              ]
+                .filter(Boolean)
+                .join(" • ") || "Drink Options"}
+            </span>
+          ) : product.category?.categoryType === "ADDON" ? (
+            <span className="badge success">Add-on</span>
+          ) : (
+            <span className="muted">Standard</span>
+          )}
+        </td>
+        <td>{isStockTrackedProduct(product) ? product.stock : "N/A"}</td>
+        <td>
+          <span className={`badge ${product.active ? "success" : ""}`}>
+            {product.active ? "Active" : "Inactive"}
+          </span>
+        </td>
+        <td className="actions-cell">
+          <div className="actions-cell-inner">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => startEdit(product)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => {
+                setError("");
+                setDeleteTarget(product);
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </td>
+      </tr>
+    ));
+  };
+
   return (
     <div className="manage-layout">
       {error && !adding && !editingId && !deleteTarget && (
@@ -618,8 +720,8 @@ export default function ProductManager({ products, categories, onRefresh }) {
       )}
       <section className="panel products-panel">
         <div className="section-heading">
-          <h2>Products ({products.length})</h2>
-          <button type="button" className="btn btn-primary" onClick={openAdd}>
+          <h2>Products ({regularProducts.length})</h2>
+          <button type="button" className="btn btn-primary" onClick={() => openAdd("product")}>
             Add Product
           </button>
         </div>
@@ -638,66 +740,34 @@ export default function ProductManager({ products, categories, onRefresh }) {
                 <th>Actions</th>
               </tr>
             </thead>
-            <tbody>
-              {products.length === 0 ? (
-                <tr>
-                  <td colSpan="8" className="center muted">
-                    No products found.
-                  </td>
-                </tr>
-              ) : (
-                products.map((product) => (
-                  <tr key={product.id}>
-                    <td>{product.sku || "—"}</td>
-                    <td>{product.name}</td>
-                    <td>{product.category?.name || "Uncategorized"}</td>
-                    <td>₱{Number(product.price).toFixed(2)}</td>
-                    <td>
-                      {product.customizable ? (
-                        <span className="badge info">
-                          {[
-                            product.sizeOption !== false && "Size",
-                            product.temperatureOption !== false && "Temp",
-                            product.sweetnessOption !== false && "Sweetness",
-                          ]
-                            .filter(Boolean)
-                            .join(" • ") || "Drink Options"}
-                        </span>
-                      ) : (
-                        <span className="muted">Standard</span>
-                      )}
-                    </td>
-                    <td>{isStockTrackedProduct(product) ? product.stock : "N/A"}</td>
-                    <td>
-                      <span className={`badge ${product.active ? "success" : ""}`}>
-                        {product.active ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-                    <td className="actions-cell">
-                      <div className="actions-cell-inner">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => startEdit(product)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => {
-                            setError("");
-                            setDeleteTarget(product);
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
+            <tbody>{renderProductRows(regularProducts, 8)}</tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="panel products-panel" style={{ marginTop: "1rem" }}>
+        <div className="section-heading">
+          <h2>Add-ons ({addonProducts.length})</h2>
+          <button type="button" className="btn btn-primary" onClick={() => openAdd("addon")}>
+            Add Add-on
+          </button>
+        </div>
+
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Name</th>
+                <th>Category</th>
+                <th>Price</th>
+                <th>Type</th>
+                <th>Stock</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>{renderProductRows(addonProducts, 8)}</tbody>
           </table>
         </div>
       </section>
@@ -709,7 +779,7 @@ export default function ProductManager({ products, categories, onRefresh }) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
-              <h3>Add Product</h3>
+              <h3>{addMode === "addon" ? "Add Add-on" : "Add Product"}</h3>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -724,6 +794,7 @@ export default function ProductManager({ products, categories, onRefresh }) {
                 data={{ ...formData, categories }}
                 onChange={handleChange}
                 isPastry={isPastryCategory(formData.categoryId, categories)}
+                isAddon={isAddonCategory(formData.categoryId, categories)}
                 onSizeOptionChange={(index, key, value) =>
                   updateSizeOption(setFormData, index, key, value)
                 }
@@ -755,7 +826,7 @@ export default function ProductManager({ products, categories, onRefresh }) {
                   className="btn btn-primary"
                   disabled={saving}
                 >
-                  {saving ? "Saving..." : "Add Product"}
+                  {saving ? "Saving..." : addMode === "addon" ? "Add Add-on" : "Add Product"}
                 </button>
               </div>
             </form>
@@ -823,6 +894,7 @@ export default function ProductManager({ products, categories, onRefresh }) {
                 data={{ ...editData, categories }}
                 onChange={handleEditChange}
                 isPastry={isPastryCategory(editData.categoryId, categories)}
+                isAddon={isAddonCategory(editData.categoryId, categories)}
                 onSizeOptionChange={(index, key, value) =>
                   updateSizeOption(setEditData, index, key, value)
                 }

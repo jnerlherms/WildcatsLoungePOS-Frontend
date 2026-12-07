@@ -38,16 +38,23 @@ const getSizeOptions = (product) => {
 };
 
 const getTemperatureOptions = (product) => {
-  if (!product?.customizable || product.temperatureOption === false) return [];
-  if (product.temperatureOptionsJson) {
+  // Temperature is configured independently from size/sweetness drink options.
+  if (product?.temperatureOption === false) return [];
+  if (product?.temperatureOptionsJson) {
     try {
       const parsed = JSON.parse(product.temperatureOptionsJson);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((opt) => String(opt || "").trim()).filter(Boolean);
+        const values = parsed
+          .map((opt) => String(opt || "").trim())
+          .map((opt) => (opt === "Cold" ? "Iced" : opt))
+          .filter((opt) => opt === "Hot" || opt === "Iced");
+        if (values.length > 0) return values;
       }
     } catch {}
   }
-  return ["Iced", "Hot"];
+  // Backward-compat: older drink products without explicit temperature config.
+  if (product?.customizable) return ["Hot", "Iced"];
+  return [];
 };
 
 const getSweetnessOptions = (product) => {
@@ -367,7 +374,9 @@ export default function CustomerMenu({
       return;
     }
 
-    if (product.customizable) {
+    const hasOptions =
+      product.customizable || getTemperatureOptions(product).length > 0;
+    if (hasOptions) {
       setCustomizingProduct(product);
       setSelectedSize(
         product.sizeOption !== false
@@ -388,7 +397,7 @@ export default function CustomerMenu({
     e.preventDefault();
     if (!customizingProduct) return;
     const parts = [];
-    if (customizingProduct.temperatureOption !== false) parts.push(selectedTemp);
+    if (getTemperatureOptions(customizingProduct).length > 0) parts.push(selectedTemp);
     if (customizingProduct.sweetnessOption !== false) parts.push(selectedSugar);
     if (customNotes.trim()) parts.push(customNotes.trim());
     addLineToCart(
@@ -420,9 +429,9 @@ export default function CustomerMenu({
     const tempOptions = getTemperatureOptions(item.product);
     const sweetnessOptions = getSweetnessOptions(item.product);
     setSelectedTemp(
-      item.product.temperatureOption !== false
-        ? parts[index++] || tempOptions[0] || "Hot"
-        : tempOptions[0] || "Hot"
+      tempOptions.length > 0
+        ? parts[index++] || tempOptions[0] || "Iced"
+        : tempOptions[0] || "Iced"
     );
     setSelectedSugar(
       item.product.sweetnessOption !== false
@@ -531,6 +540,11 @@ export default function CustomerMenu({
 
   const startNewOrder = () => {
     setActiveOrder(null);
+    if (activeOrder?.id) {
+      const next = savedOrderIds.filter((id) => id !== activeOrder.id);
+      setSavedOrderIds(next);
+      saveOrderIds(next);
+    }
   };
 
   const openOrderList = async () => {
@@ -843,7 +857,7 @@ export default function CustomerMenu({
                   </div>
                   <div>
                     <h3 className="product-name">{product.name}</h3>
-                    {product.customizable && !outOfStock && (
+                    {(product.customizable || getTemperatureOptions(product).length > 0) && !outOfStock && (
                       <span className="sku">Sizes &amp; options available</span>
                     )}
                   </div>
@@ -1032,7 +1046,7 @@ export default function CustomerMenu({
                 </div>
               )}
 
-              {customizingProduct.temperatureOption !== false && (
+              {getTemperatureOptions(customizingProduct).length > 0 && (
                 <div className="field">
                   <span>Temperature</span>
                   <div

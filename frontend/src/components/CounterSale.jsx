@@ -42,16 +42,23 @@ const getSizeOptions = (product) => {
 };
 
 const getTemperatureOptions = (product) => {
-  if (!product?.customizable || product.temperatureOption === false) return [];
-  if (product.temperatureOptionsJson) {
+  // Temperature is configured independently from size/sweetness drink options.
+  if (product?.temperatureOption === false) return [];
+  if (product?.temperatureOptionsJson) {
     try {
       const parsed = JSON.parse(product.temperatureOptionsJson);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((opt) => String(opt || "").trim()).filter(Boolean);
+        const values = parsed
+          .map((opt) => String(opt || "").trim())
+          .map((opt) => (opt === "Cold" ? "Iced" : opt))
+          .filter((opt) => opt === "Hot" || opt === "Iced");
+        if (values.length > 0) return values;
       }
     } catch {}
   }
-  return ["Iced", "Hot"];
+  // Backward-compat: older drink products without explicit temperature config.
+  if (product?.customizable) return ["Hot", "Iced"];
+  return [];
 };
 
 const getSweetnessOptions = (product) => {
@@ -106,13 +113,17 @@ export default function CounterSale({
   const [staffOnDuty, setStaffOnDuty] = useState("");
   const [cashierOvertime, setCashierOvertime] = useState(false);
   const [cart, setCart] = useState([]);
+  const [paymentMethod, setPaymentMethod] = useState("CASH"); // CASH | ONLINE
   const [cashAmount, setCashAmount] = useState("");
+  const [receiptFile, setReceiptFile] = useState(null);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const [orderType, setOrderType] = useState("DINE_IN");
   const [now, setNow] = useState(Date.now());
 
   const [customizingProduct, setCustomizingProduct] = useState(null);
@@ -178,6 +189,12 @@ export default function CounterSale({
     const timer = setTimeout(() => setNotice(""), 10000);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    return () => {
+      if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
+    };
+  }, [receiptPreviewUrl]);
 
   const visibleProducts = products.filter((product) => {
     const matchesSearch = String(product.name || "")
@@ -251,7 +268,9 @@ export default function CounterSale({
       return;
     }
     setError("");
-    if (product.customizable) {
+    const hasOptions =
+      product.customizable || getTemperatureOptions(product).length > 0;
+    if (hasOptions) {
       setCustomizingProduct(product);
       setSelectedSize(
         product.sizeOption !== false
@@ -270,7 +289,7 @@ export default function CounterSale({
     e.preventDefault();
     if (!customizingProduct) return;
     const parts = [];
-    if (customizingProduct.temperatureOption !== false) parts.push(selectedTemp);
+    if (getTemperatureOptions(customizingProduct).length > 0) parts.push(selectedTemp);
     if (customizingProduct.sweetnessOption !== false) parts.push(selectedSugar);
     if (customNotes.trim()) parts.push(customNotes.trim());
     addLineToCart(
@@ -314,6 +333,14 @@ export default function CounterSale({
       : "");
   const canSell = Boolean(saleStaff1);
 
+  const handleReceiptChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
+    setReceiptFile(file);
+    setReceiptPreviewUrl(file ? URL.createObjectURL(file) : "");
+    setError("");
+  };
+
   const handleCompleteSale = async () => {
     if (!canSell) {
       setError("Confirm the staff handling this sale first.");
@@ -327,25 +354,38 @@ export default function CounterSale({
       setError("Customer name is required for drinks.");
       return;
     }
-    if (parsedCash < total) {
+    if (paymentMethod === "CASH" && parsedCash < total) {
       setError(`Amount received must be at least ${formatMoney(total)}.`);
+      return;
+    }
+    if (paymentMethod === "ONLINE" && !receiptFile) {
+      setError("Please take or upload a photo of the customer's QR payment receipt.");
       return;
     }
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const saved = await posApi.createCounterSale({
+      const payload = {
         staff1: saleStaff1,
         customerName: customerName.trim(),
-        amountPaid: Number(parsedCash.toFixed(2)),
+        orderType,
+        paymentMethod,
+        amountPaid:
+          paymentMethod === "ONLINE"
+            ? Number(total.toFixed(2))
+            : Number(parsedCash.toFixed(2)),
         items: cart.map((item) => ({
           productId: item.product.id,
           quantity: item.quantity,
           size: item.size || null,
           options: item.options || null,
         })),
-      });
+      };
+      const saved = await posApi.createCounterSale(
+        payload,
+        paymentMethod === "ONLINE" ? receiptFile : null
+      );
       const savedOrders = Array.isArray(saved) ? saved : [saved];
       const pastryOrder = savedOrders.find((order) => order.status === "COMPLETED");
       const drinkOrder = savedOrders.find((order) => order.status === "PAID");
@@ -362,10 +402,18 @@ export default function CounterSale({
             : `${drinkOrder.orderNumber} sent to Order Queue`
         );
       }
-      setNotice(`${routes.join(" • ")}. Change: ${formatMoney(totalChange)}.`);
+      const paymentLabel =
+        paymentMethod === "ONLINE"
+          ? "QR payment recorded"
+          : `Change: ${formatMoney(totalChange)}`;
+      setNotice(`${routes.join(" • ")}. ${paymentLabel}.`);
       setCart([]);
       setCashAmount("");
       setCustomerName("");
+      if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
+      setReceiptFile(null);
+      setReceiptPreviewUrl("");
+      setPaymentMethod("CASH");
       await onRefresh(false);
     } catch (err) {
       setError(err.message);
@@ -629,6 +677,18 @@ export default function CounterSale({
               <span>{formatMoney(total)}</span>
             </div>
 
+            <label className="field">
+              <span>Order Type</span>
+              <select
+                className="input"
+                value={orderType}
+                onChange={(event) => setOrderType(event.target.value)}
+              >
+                <option value="DINE_IN">Dine In</option>
+                <option value="TAKE_OUT">Take Out</option>
+              </select>
+            </label>
+
             {hasDrink && (
               <label className="field">
                 <span>Customer Name (for Barista callout)</span>
@@ -644,48 +704,116 @@ export default function CounterSale({
             )}
 
             <label className="field">
-              <span>Amount Received</span>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
+              <span>Payment Method</span>
+              <select
                 className="input"
-                placeholder={total.toFixed(2)}
-                value={cashAmount}
-                onChange={(event) => setCashAmount(event.target.value)}
-              />
+                value={paymentMethod}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setPaymentMethod(next);
+                  setError("");
+                  if (next === "ONLINE") {
+                    setCashAmount("");
+                  } else {
+                    if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
+                    setReceiptFile(null);
+                    setReceiptPreviewUrl("");
+                  }
+                }}
+              >
+                <option value="CASH">Cash</option>
+                <option value="ONLINE">QR / GCash</option>
+              </select>
             </label>
 
-            <div className="quick-cash-row">
-              <button
-                type="button"
-                className="pill"
-                onClick={() => setCashAmount(total.toFixed(2))}
-              >
-                Exact
-              </button>
-              {[100, 200, 500, 1000].map((bill) => (
-                <button
-                  key={bill}
-                  type="button"
-                  className="pill"
-                  onClick={() => setCashAmount(String(bill))}
-                >
-                  ₱{bill}
-                </button>
-              ))}
-            </div>
+            {paymentMethod === "CASH" ? (
+              <>
+                <label className="field">
+                  <span>Amount Received</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="input"
+                    placeholder={total.toFixed(2)}
+                    value={cashAmount}
+                    onChange={(event) => setCashAmount(event.target.value)}
+                  />
+                </label>
 
-            <div className="summary-row">
-              <span>Change</span>
-              <span>{formatMoney(change)}</span>
-            </div>
+                <div className="quick-cash-row">
+                  <button
+                    type="button"
+                    className="pill"
+                    onClick={() => setCashAmount(total.toFixed(2))}
+                  >
+                    Exact
+                  </button>
+                  {[100, 200, 500, 1000].map((bill) => (
+                    <button
+                      key={bill}
+                      type="button"
+                      className="pill"
+                      onClick={() => setCashAmount(String(bill))}
+                    >
+                      ₱{bill}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="summary-row">
+                  <span>Change</span>
+                  <span>{formatMoney(change)}</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="field">
+                  <span>QR Payment Receipt (required)</span>
+                  <label className="upload-dropzone" style={{ border: "2px dashed #f59e0b", background: "#fffbeb" }}>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleReceiptChange}
+                    />
+                    <strong style={{ color: "#d97706" }}>
+                      {receiptFile ? receiptFile.name : "📷 Tap to Take / Upload Receipt Photo"}
+                    </strong>
+                    <span className="muted" style={{ fontSize: "0.85rem" }}>
+                      Required for QR / GCash payment
+                    </span>
+                  </label>
+                </div>
+                {receiptPreviewUrl && (
+                  <img
+                    src={receiptPreviewUrl}
+                    alt="Receipt preview"
+                    style={{
+                      width: "100%",
+                      maxHeight: 180,
+                      objectFit: "contain",
+                      borderRadius: 8,
+                      border: "1px solid #e5e7eb",
+                    }}
+                  />
+                )}
+                <p className="muted" style={{ marginTop: 0 }}>
+                  QR walk-in orders are recorded only after a receipt photo is attached.
+                </p>
+              </>
+            )}
 
             <button
               type="button"
               className="btn btn-primary btn-block"
               onClick={handleCompleteSale}
-              disabled={busy || !canSell || cart.length === 0 || parsedCash < total}
+              disabled={
+                busy ||
+                !canSell ||
+                cart.length === 0 ||
+                (paymentMethod === "CASH" ? parsedCash < total : !receiptFile)
+              }
             >
               {busy ? "Completing..." : "Complete Sale"}
             </button>
@@ -738,7 +866,7 @@ export default function CounterSale({
                 </div>
               )}
 
-              {customizingProduct.temperatureOption !== false && (
+              {getTemperatureOptions(customizingProduct).length > 0 && (
                 <div className="field">
                   <span>Temperature</span>
                   <div

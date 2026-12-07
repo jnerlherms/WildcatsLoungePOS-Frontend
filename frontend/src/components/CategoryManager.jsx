@@ -27,6 +27,7 @@ function CategoryFields({ data, onChange }) {
           options={[
             { value: "DRINK", label: "Drink" },
             { value: "PASTRY", label: "Pastry" },
+            { value: "ADDON", label: "Add-on" },
           ]}
         />
       </div>
@@ -183,7 +184,11 @@ export default function CategoryManager({ categories, onRefresh }) {
                     <td>
                       <span
                         className={`badge ${
-                          cat.categoryType === "PASTRY" ? "warning" : "info"
+                          cat.categoryType === "PASTRY"
+                            ? "warning"
+                            : cat.categoryType === "ADDON"
+                              ? "success"
+                              : "info"
                         }`}
                       >
                         {cat.categoryType || "DRINK"}

@@ -198,7 +198,7 @@ public class OrderService {
     }
 
     @Transactional
-    public List<OrderResponse> createCounterSale(CounterSaleRequest request) {
+    public List<OrderResponse> createCounterSale(CounterSaleRequest request, MultipartFile receipt) {
         LocalDateTime now = LocalDateTime.now();
         boolean lunchBreak = lunchHoldUntil(now) != null;
         String staff1 = request.getStaff1() == null
@@ -213,6 +213,22 @@ public class OrderService {
             );
         }
         validateScheduledStaff(staff1);
+        String orderType = request.getOrderType() != null && !request.getOrderType().isBlank()
+            ? request.getOrderType().trim().toUpperCase()
+            : "DINE_IN";
+        if (!"DINE_IN".equals(orderType) && !"TAKE_OUT".equals(orderType)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order type must be DINE_IN or TAKE_OUT.");
+        }
+        String paymentMethod = request.getPaymentMethod() != null && !request.getPaymentMethod().isBlank()
+            ? request.getPaymentMethod().trim().toUpperCase()
+            : "CASH";
+        if (!"CASH".equals(paymentMethod) && !"ONLINE".equals(paymentMethod)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payment method must be CASH or ONLINE.");
+        }
+        if ("ONLINE".equals(paymentMethod) && (receipt == null || receipt.isEmpty())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Receipt photo is required for QR payment.");
+        }
+
         Map<Long, Product> loadedProducts = validateAndReserveStock(request.getItems());
 
         List<OrderItemRequest> pastryItems = new ArrayList<>();
@@ -225,14 +241,43 @@ public class OrderService {
             }
         }
 
+        // Generate order numbers first so receipt filename can reference the order number(s).
+        String pastryOrderNumber = !pastryItems.isEmpty() ? generateOrderNumber(now) : null;
+        String drinkOrderNumber = !baristaItems.isEmpty()
+            ? generateOrderNumber(now.plusSeconds(pastryOrderNumber != null ? 1 : 0))
+            : null;
+
+        // Store receipt proof before creating paid orders (and reference order number in filename).
+        String receiptPrefix = "receipt-counter";
+        if (pastryOrderNumber != null && drinkOrderNumber != null) {
+            receiptPrefix = "receipt-" + pastryOrderNumber + "_" + drinkOrderNumber;
+        } else if (drinkOrderNumber != null) {
+            receiptPrefix = "receipt-" + drinkOrderNumber;
+        } else if (pastryOrderNumber != null) {
+            receiptPrefix = "receipt-" + pastryOrderNumber;
+        }
+        String receiptUrl = "ONLINE".equals(paymentMethod)
+            ? storeReceiptImage(receipt, receiptPrefix)
+            : null;
+
         BigDecimal totalAmount = calculateItemsTotal(pastryItems, loadedProducts)
             .add(calculateItemsTotal(baristaItems, loadedProducts));
         BigDecimal amountPaid = request.getAmountPaid();
-        if (amountPaid == null || amountPaid.compareTo(totalAmount) < 0) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Amount paid must be at least " + totalAmount
-            );
+        if ("CASH".equals(paymentMethod)) {
+            if (amountPaid == null || amountPaid.compareTo(totalAmount) < 0) {
+                throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Amount paid must be at least " + totalAmount
+                );
+            }
+        } else {
+            // For walk-in QR, amount is the total (receipt already validated/stored).
+            if (amountPaid == null) {
+                amountPaid = totalAmount;
+            }
+            if (amountPaid.compareTo(totalAmount) < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount paid cannot be less than total amount.");
+            }
         }
 
         String customerName = request.getCustomerName() != null
@@ -253,13 +298,13 @@ public class OrderService {
             BigDecimal pastryPaid = remainingPaid.min(pastryTotal);
             remainingPaid = remainingPaid.subtract(pastryPaid);
             createdOrders.add(saveCounterSaleOrder(
-                pastryItems, loadedProducts, "COMPLETED", now, staff1, "WALK-IN", pastryPaid
+                pastryItems, loadedProducts, "COMPLETED", now, staff1, "WALK-IN", pastryPaid, orderType, paymentMethod, receiptUrl, pastryOrderNumber
             ));
         }
 
         if (!baristaItems.isEmpty()) {
             createdOrders.add(saveCounterSaleOrder(
-                baristaItems, loadedProducts, "PAID", now.plusSeconds(1), staff1, customerName, remainingPaid
+                baristaItems, loadedProducts, "PAID", now.plusSeconds(1), staff1, customerName, remainingPaid, orderType, paymentMethod, receiptUrl, drinkOrderNumber
             ));
         }
 
@@ -300,15 +345,20 @@ public class OrderService {
         LocalDateTime now,
         String staff1,
         String customerName,
-        BigDecimal paid
+        BigDecimal paid,
+        String orderType,
+        String paymentMethod,
+        String receiptImageUrl,
+        String orderNumber
     ) {
         Order order = new Order();
-        order.setOrderNumber(generateOrderNumber(now));
+        order.setOrderNumber(orderNumber != null && !orderNumber.isBlank() ? orderNumber : generateOrderNumber(now));
         order.setCustomerName(customerName);
         order.setCreatedAt(now);
         order.setStatus(status);
-        order.setPaymentMethod("CASH");
-        order.setOrderType("TAKE_OUT");
+        order.setPaymentMethod(paymentMethod);
+        order.setReceiptImageUrl(receiptImageUrl);
+        order.setOrderType(orderType);
         order.setOrderSource("COUNTER_SALE");
         order.setStaff1(staff1);
         order.setPaidAt(now);
@@ -427,16 +477,12 @@ public class OrderService {
         return toResponse(orderRepository.save(order));
     }
 
-    @Transactional
-    public OrderResponse payOnline(Long id, MultipartFile receipt, BigDecimal amountPaid, String staff1) {
-        Order order = findPendingPaymentOrder(id);
+    private String storeReceiptImage(MultipartFile receipt, String prefix) {
         if (receipt == null || receipt.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Receipt photo is required for online payment.");
         }
-
         String extension = extractSafeImageExtension(receipt);
-        String filename = "receipt-" + id + "-" + UUID.randomUUID() + "." + extension;
-
+        String filename = prefix + "-" + UUID.randomUUID() + "." + extension;
         try {
             Files.createDirectories(receiptsDir);
             Path target = receiptsDir.resolve(filename).normalize();
@@ -447,6 +493,13 @@ public class OrderService {
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to save receipt image.");
         }
+        return "/uploads/receipts/" + filename;
+    }
+
+    @Transactional
+    public OrderResponse payOnline(Long id, MultipartFile receipt, BigDecimal amountPaid, String staff1) {
+        Order order = findPendingPaymentOrder(id);
+        String receiptUrl = storeReceiptImage(receipt, "receipt-" + order.getOrderNumber());
 
         BigDecimal paid = amountPaid != null ? amountPaid : order.getTotalAmount();
         if (paid.compareTo(order.getTotalAmount()) < 0) {
@@ -454,7 +507,7 @@ public class OrderService {
         }
 
         order.setPaymentMethod("ONLINE");
-        order.setReceiptImageUrl("/uploads/receipts/" + filename);
+        order.setReceiptImageUrl(receiptUrl);
         order.setAmountPaid(paid);
         order.setChangeAmount(paid.subtract(order.getTotalAmount()));
         LocalDateTime paidAt = LocalDateTime.now();
