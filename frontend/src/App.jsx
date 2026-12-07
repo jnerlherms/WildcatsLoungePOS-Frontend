@@ -23,6 +23,7 @@ const WALK_IN_VIEWS = [
 const MANAGEMENT_VIEWS = [
   { id: "schedule", path: "/schedule", label: "Staff Schedule" },
   { id: "manager", path: "/manager", label: "Manager" },
+  { id: "admin", path: "/admin", label: "Admin" },
 ];
 
 function resolveViewFromPath(pathname) {
@@ -74,6 +75,24 @@ function hasAdminRole(session) {
     .split(",")
     .map((role) => role.trim().toUpperCase())
     .includes("ADMIN");
+}
+
+function hasManagerAccess(session) {
+  return hasManagerRole(session) || hasAdminRole(session);
+}
+
+function getManagementViews(session) {
+  return MANAGEMENT_VIEWS.filter((view) => {
+    if (view.id === "manager") return hasManagerAccess(session);
+    if (view.id === "admin") return hasAdminRole(session);
+    return true;
+  });
+}
+
+function getDefaultViewForRole(session) {
+  if (hasAdminRole(session)) return "admin";
+  if (hasManagerRole(session)) return "manager";
+  return "attendance";
 }
 
 function isOutsideCafeHours(date = new Date()) {
@@ -149,8 +168,15 @@ export default function App() {
       }
       return;
     }
-    if (window.location.pathname === LOGIN_PATH) {
-      window.history.replaceState({}, "", resolvePathFromView(activeView, cashierSubTab));
+    if (
+      window.location.pathname === LOGIN_PATH ||
+      window.location.pathname === "/"
+    ) {
+      const nextView = getDefaultViewForRole(staffSession);
+      if (nextView !== activeView) {
+        setActiveView(nextView);
+      }
+      window.history.replaceState({}, "", resolvePathFromView(nextView, cashierSubTab));
     }
   }, [activeView, cashierSubTab, staffSession]);
 
@@ -465,6 +491,7 @@ export default function App() {
         "walk-in": "Walk",
         "schedule": "Sched",
         "manager": "Mgr",
+        "admin": "Admin",
       }[view.id] || view.label.slice(0, 4);
       return (
         <button
@@ -519,22 +546,13 @@ export default function App() {
       setStaffSession(user);
       setLoginPin("");
       setLoginError("");
-      if (window.location.pathname === LOGIN_PATH) {
-        const nextView =
-          activeView === "admin" && !hasAdminRole(user)
-            ? "cashier"
-            : activeView === "cashier" && hasAdminRole(user)
-              ? "admin"
-              : activeView;
-        if (nextView !== activeView) {
-          setActiveView(nextView);
-        }
-        window.history.replaceState(
-          {},
-          "",
-          resolvePathFromView(nextView, cashierSubTab)
-        );
-      }
+      const nextView = getDefaultViewForRole(user);
+      setActiveView(nextView);
+      window.history.replaceState(
+        {},
+        "",
+        resolvePathFromView(nextView, cashierSubTab)
+      );
     } catch (err) {
       setLoginError(err.message || "Invalid staff name or PIN.");
     } finally {
@@ -732,7 +750,7 @@ export default function App() {
             </nav>
             <div className="side-nav-label">Management</div>
             <nav className="side-nav" aria-label="Management">
-              {renderNavButtons(MANAGEMENT_VIEWS)}
+              {renderNavButtons(getManagementViews(staffSession))}
             </nav>
             <div className="sidebar-footer">
               <span className="sidebar-staff-name">
@@ -815,11 +833,31 @@ export default function App() {
         ) : activeView === "schedule" ? (
           <StaffSchedule canEdit={false} />
         ) : activeView === "manager" ? (
-          <ManagerDashboard
-            products={products}
-            categories={categories}
-            onRefresh={loadAll}
-          />
+          hasManagerAccess(staffSession) ? (
+            <ManagerDashboard
+              products={products}
+              categories={categories}
+              onRefresh={loadAll}
+            />
+          ) : (
+            <div className="status-tracker-wrap">
+              <section className="panel qr-lock-card">
+                <span className="badge danger">MANAGER ACCESS ONLY</span>
+                <h2>Manager Role Required</h2>
+                <p className="muted">
+                  You must log in at /login using an account with the Manager or
+                  Admin role to access /manager.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => navigateStaffView(OPERATION_VIEWS[0])}
+                >
+                  Go to Cashier Dashboard
+                </button>
+              </section>
+            </div>
+          )
         ) : activeView === "admin" ? (
           hasAdminRole(staffSession) ? (
             <AdminDashboard onRefresh={loadAll} />
