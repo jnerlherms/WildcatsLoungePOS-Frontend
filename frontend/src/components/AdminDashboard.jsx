@@ -130,7 +130,7 @@ export default function AdminDashboard({ onRefresh }) {
   const [formData, setFormData] = useState({
     name: "",
     role: "STAFF",
-    pin: "1234",
+    pin: "",
   });
 
   const loadUsers = async () => {
@@ -162,7 +162,7 @@ export default function AdminDashboard({ onRefresh }) {
       await posApi.createStaffUser(formData);
       setNotice(`Successfully created user "${formData.name}".`);
       setAdding(false);
-      setFormData({ name: "", role: "STAFF", pin: "1234" });
+      setFormData({ name: "", role: "STAFF", pin: "" });
       await loadUsers();
       if (onRefresh) onRefresh();
     } catch (err) {
@@ -334,17 +334,19 @@ export default function AdminDashboard({ onRefresh }) {
                   options={[
                     { value: "STAFF", label: "Staff" },
                     { value: "MANAGER", label: "Manager" },
-                    { value: "ADMIN", label: "Admin" },
                   ]}
                 />
               </div>
               <label className="field">
                 <span>PIN (4–8 Digits)</span>
                 <input
-                  className="input"
-                  type="password"
+                  className="input pin-masked"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  data-lpignore="true"
                   maxLength={8}
-                  placeholder="1234"
+                  placeholder="Enter 4–8 digit PIN"
                   value={formData.pin}
                   onChange={(e) =>
                     setFormData({
@@ -406,15 +408,17 @@ export default function AdminDashboard({ onRefresh }) {
                   options={[
                     { value: "STAFF", label: "Staff" },
                     { value: "MANAGER", label: "Manager" },
-                    { value: "ADMIN", label: "Admin" },
                   ]}
                 />
               </div>
               <label className="field">
                 <span>New PIN (4–8 Digits, leave blank to keep unchanged)</span>
                 <input
-                  className="input"
-                  type="password"
+                  className="input pin-masked"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  data-lpignore="true"
                   maxLength={8}
                   placeholder="Leave blank to keep"
                   value={editingUser.pin}

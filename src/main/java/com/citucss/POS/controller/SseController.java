@@ -1,12 +1,14 @@
 package com.citucss.POS.controller;
 
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 @RestController
@@ -50,6 +52,24 @@ public class SseController {
         }
 
         return emitter;
+    }
+
+    @Scheduled(fixedRate = 20000)
+    public void sendHeartbeats() {
+        synchronized (SseController.class) {
+            sendHeartbeat(staffEmitters);
+            sendHeartbeat(customerEmitters);
+        }
+    }
+
+    private static void sendHeartbeat(List<SseEmitter> emitters) {
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().comment("keepalive"));
+            } catch (Exception e) {
+                emitters.remove(emitter);
+            }
+        }
     }
 
     public static synchronized void broadcast(String eventName, Object data) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BACKEND_BASE, posApi } from "../api/posApi";
+import { posApi } from "../api/posApi";
+import { subscribeToServerEvents } from "../api/serverEvents";
 import {
   formatStaffOnDuty,
   getScheduledStaffNames,
@@ -635,13 +636,14 @@ export default function CashierDashboard({
       }
     };
     syncActiveCashier();
-    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
-    eventSource.addEventListener("attendance-updated", () => {
-      syncActiveCashier();
-    });
+    const unsubscribe = subscribeToServerEvents(
+      "/api/stream/staff",
+      "attendance-updated",
+      () => syncActiveCashier()
+    );
     return () => {
       cancelled = true;
-      eventSource.close();
+      unsubscribe();
     };
   }, []);
 
@@ -682,13 +684,11 @@ export default function CashierDashboard({
 
   useEffect(() => {
     if (subTab !== "counter" && subTab !== "walk-in") return;
-    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
-    eventSource.addEventListener("orders-updated", () => {
-      onRefresh(true);
-    });
-    return () => {
-      eventSource.close();
-    };
+    return subscribeToServerEvents(
+      "/api/stream/staff",
+      "orders-updated",
+      () => onRefresh(true)
+    );
   }, [subTab, onRefresh]);
 
   const lunchBreak = isLunchBreakAt(new Date(now));

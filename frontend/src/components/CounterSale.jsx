@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { BACKEND_BASE, posApi } from "../api/posApi";
+import { posApi } from "../api/posApi";
+import { subscribeToServerEvents } from "../api/serverEvents";
 import {
   formatStaffOnDuty,
   getTodayIso,
@@ -163,25 +164,24 @@ export default function CounterSale({
       }
     };
     syncCashier();
-    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
-    eventSource.addEventListener("attendance-updated", () => {
-      syncCashier();
-    });
+    const unsubscribe = subscribeToServerEvents(
+      "/api/stream/staff",
+      "attendance-updated",
+      () => syncCashier()
+    );
     return () => {
       cancelled = true;
-      eventSource.close();
+      unsubscribe();
     };
   }, []);
 
   useEffect(() => {
     if (!onRefresh) return;
-    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
-    eventSource.addEventListener("orders-updated", () => {
-      onRefresh(true);
-    });
-    return () => {
-      eventSource.close();
-    };
+    return subscribeToServerEvents(
+      "/api/stream/staff",
+      "orders-updated",
+      () => onRefresh(true)
+    );
   }, [onRefresh]);
 
   useEffect(() => {

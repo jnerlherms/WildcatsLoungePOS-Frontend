@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BACKEND_BASE, posApi } from "../api/posApi";
+import { posApi } from "../api/posApi";
+import { subscribeToServerEvents } from "../api/serverEvents";
 import {
   getScheduledStaffNames,
   isCover,
@@ -118,13 +119,11 @@ export default function AttendancePanel() {
 
   useEffect(() => {
     load();
-    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
-    eventSource.addEventListener("attendance-updated", () => {
-      load();
-    });
-    return () => {
-      eventSource.close();
-    };
+    return subscribeToServerEvents(
+      "/api/stream/staff",
+      "attendance-updated",
+      () => load()
+    );
   }, [load]);
 
   useEffect(() => {

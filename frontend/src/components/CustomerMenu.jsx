@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BACKEND_BASE, posApi } from "../api/posApi";
+import { posApi } from "../api/posApi";
+import { subscribeToServerEvents } from "../api/serverEvents";
 import { isLunchBreakAt } from "../utils/staffStatus";
 import Toast, { ToastContainer } from "./Toast";
 
@@ -231,31 +232,34 @@ export default function CustomerMenu({
     if (!activeOrder?.id) return;
     let cancelled = false;
 
-    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/customer`);
-    eventSource.addEventListener("orders-updated", (event) => {
-      if (cancelled) return;
-      try {
-        const data = JSON.parse(event.data);
-        const updated = Array.isArray(data)
-          ? data.find((o) => String(o.id) === String(activeOrder.id))
-          : data;
-        if (updated && String(updated.id) === String(activeOrder.id)) {
-          setActiveOrder(updated);
-          if (!ACTIVE_STATUSES.includes(updated.status)) {
-            const next = savedOrderIdsRef.current.filter((id) => id !== updated.id);
-            if (next.length !== savedOrderIdsRef.current.length) {
-              savedOrderIdsRef.current = next;
-              setSavedOrderIds(next);
-              saveOrderIds(next);
+    const unsubscribe = subscribeToServerEvents(
+      "/api/stream/customer",
+      "orders-updated",
+      (event) => {
+        if (cancelled) return;
+        try {
+          const data = JSON.parse(event.data);
+          const updated = Array.isArray(data)
+            ? data.find((o) => String(o.id) === String(activeOrder.id))
+            : data;
+          if (updated && String(updated.id) === String(activeOrder.id)) {
+            setActiveOrder(updated);
+            if (!ACTIVE_STATUSES.includes(updated.status)) {
+              const next = savedOrderIdsRef.current.filter((id) => id !== updated.id);
+              if (next.length !== savedOrderIdsRef.current.length) {
+                savedOrderIdsRef.current = next;
+                setSavedOrderIds(next);
+                saveOrderIds(next);
+              }
             }
           }
-        }
-      } catch {}
-    });
+        } catch {}
+      }
+    );
 
     return () => {
       cancelled = true;
-      eventSource.close();
+      unsubscribe();
     };
   }, [activeOrder?.id]);
 

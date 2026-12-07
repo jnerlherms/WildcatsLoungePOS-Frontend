@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BACKEND_BASE, posApi } from "./api/posApi";
+import { subscribeToServerEvents } from "./api/serverEvents";
 import AdminDashboard from "./components/AdminDashboard";
 import AttendancePanel from "./components/AttendancePanel";
 import OrderQueue from "./components/OrderQueue";
@@ -324,22 +325,20 @@ export default function App() {
 
   useEffect(() => {
     if (!staffSession) return;
-    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
-    
-    eventSource.addEventListener("orders-updated", () => {
-      refreshOrders();
-    });
-
-    eventSource.addEventListener("attendance-updated", () => {
-      loadAll(true);
-    });
-
-    eventSource.onerror = () => {
-      // EventSource automatically attempts to reconnect on error
-    };
+    const unsubscribeOrders = subscribeToServerEvents(
+      "/api/stream/staff",
+      "orders-updated",
+      () => refreshOrders()
+    );
+    const unsubscribeAttendance = subscribeToServerEvents(
+      "/api/stream/staff",
+      "attendance-updated",
+      () => loadAll(true)
+    );
 
     return () => {
-      eventSource.close();
+      unsubscribeOrders();
+      unsubscribeAttendance();
     };
   }, [staffSession, refreshOrders, loadAll]);
 

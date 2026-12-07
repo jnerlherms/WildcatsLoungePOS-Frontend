@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { BACKEND_BASE, posApi } from "../api/posApi";
+import { posApi } from "../api/posApi";
+import { subscribeToServerEvents } from "../api/serverEvents";
 import {
   formatStaffOnDuty,
   getTodayIso,
@@ -99,13 +100,14 @@ export default function OrderQueue({ orders, onRefresh }) {
       }
     };
     syncActiveBarista();
-    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
-    eventSource.addEventListener("attendance-updated", () => {
-      syncActiveBarista();
-    });
+    const unsubscribe = subscribeToServerEvents(
+      "/api/stream/staff",
+      "attendance-updated",
+      () => syncActiveBarista()
+    );
     return () => {
       cancelled = true;
-      eventSource.close();
+      unsubscribe();
     };
   }, []);
 
