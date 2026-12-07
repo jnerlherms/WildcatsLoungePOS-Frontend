@@ -268,6 +268,11 @@ export const posApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  changePin: (oldPin, newPin) =>
+    request("/staff-users/change-pin", {
+      method: "POST",
+      body: JSON.stringify({ oldPin, newPin }),
+    }),
   validateStaffSession: () => request("/staff-users/staff-session"),
   logoutStaffSession: () =>
     request("/staff-users/staff-logout", { method: "POST" }),

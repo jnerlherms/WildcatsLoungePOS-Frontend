@@ -198,6 +198,24 @@ public class StaffUserService {
     }
 
     @Transactional
+    public StaffUserResponse changePin(String name, String oldPin, String newPin) {
+        if (name == null || name.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Not authenticated.");
+        }
+        StaffUser user = staffUserRepository.findByNameIgnoreCase(name.trim())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Staff user not found."));
+        if (!pinMatches(normalizePin(oldPin), user)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Current PIN is incorrect.");
+        }
+        String normalizedNew = normalizePin(newPin);
+        if (normalizedNew == null || !normalizedNew.matches("\\d{4,8}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "New PIN must be 4 to 8 digits.");
+        }
+        user.setPin(hashPin(normalizedNew));
+        return toResponse(staffUserRepository.save(user));
+    }
+
+    @Transactional
     public StaffUserResponse updateUser(Long id, String name, String role, String pin) {
         StaffUser user = staffUserRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found."));

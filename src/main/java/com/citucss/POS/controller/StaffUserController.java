@@ -57,12 +57,15 @@ public class StaffUserController {
         return staffSessionService.validate(authorization);
     }
 
-    @PostMapping("/staff-logout")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void staffLogout(
-        @RequestHeader(value = StaffSessionService.TOKEN_HEADER, required = false) String authorization
+    @PostMapping("/change-pin")
+    public StaffUserResponse changePin(
+        @RequestHeader(value = StaffSessionService.TOKEN_HEADER, required = false) String authorization,
+        @RequestBody Map<String, String> body
     ) {
-        staffSessionService.invalidate(authorization);
+        StaffSessionResponse session = staffSessionService.validate(authorization);
+        String oldPin = body != null ? body.get("oldPin") : null;
+        String newPin = body != null ? body.get("newPin") : null;
+        return staffUserService.changePin(session.getName(), oldPin, newPin);
     }
 
     @GetMapping

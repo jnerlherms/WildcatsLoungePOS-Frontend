@@ -9,6 +9,7 @@ import CustomerMenu from "./components/CustomerMenu";
 import ManagerDashboard from "./components/ManagerDashboard";
 import MenuQrPanel from "./components/MenuQrPanel";
 import StaffSchedule from "./components/StaffSchedule";
+import SettingsPanel from "./components/SettingsPanel";
 
 const OPERATION_VIEWS = [
   { id: "cashier", path: "/cashier", label: "Cashier Dashboard" },
@@ -35,6 +36,7 @@ function resolveViewFromPath(pathname) {
   if (path.startsWith("/schedule")) return "schedule";
   if (path.startsWith("/manager")) return "manager";
   if (path.startsWith("/admin")) return "admin";
+  if (path.startsWith("/settings")) return "settings";
   return "cashier";
 }
 
@@ -44,6 +46,9 @@ function resolvePathFromView(view, cashierSubTab) {
   }
   if (view === "admin") {
     return "/admin";
+  }
+  if (view === "settings") {
+    return "/settings";
   }
   return [...OPERATION_VIEWS, ...WALK_IN_VIEWS, ...MANAGEMENT_VIEWS]
     .find((item) => item.id === view)?.path || "/cashier";
@@ -759,13 +764,24 @@ export default function App() {
               <span className="sidebar-staff-name">
                 Logged in as <strong>{staffSession?.name}</strong>
               </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setShowLogoutConfirm(true)}
-              >
-                Logout
-              </button>
+              <div style={{ display: "flex", gap: "0.4rem", width: "100%", marginTop: "0.25rem" }}>
+                <button
+                  type="button"
+                  className={`btn btn-ghost btn-sm${activeView === "settings" ? " active" : ""}`}
+                  style={{ flex: 1, textAlign: "center" }}
+                  onClick={() => navigateStaffView({ id: "settings", path: "/settings", label: "Settings" })}
+                >
+                  Settings
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ flex: 1, textAlign: "center" }}
+                  onClick={() => setShowLogoutConfirm(true)}
+                >
+                  Logout
+                </button>
+              </div>
             </div>
             </div>
           </aside>
@@ -839,6 +855,8 @@ export default function App() {
           <AttendancePanel />
         ) : activeView === "schedule" ? (
           <StaffSchedule canEdit={false} />
+        ) : activeView === "settings" ? (
+          <SettingsPanel staffSession={staffSession} onLogout={() => setShowLogoutConfirm(true)} />
         ) : activeView === "manager" ? (
           hasManagerAccess(staffSession) ? (
             <ManagerDashboard
