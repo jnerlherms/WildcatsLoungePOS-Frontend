@@ -22,6 +22,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     long countByStatus(String status);
     long countByStatusIn(List<String> statuses);
     long countByStatusAndCompletedAtBetween(String status, LocalDateTime start, LocalDateTime end);
+    long countByStatusAndClientId(String status, String clientId);
+    long countByStatusAndCustomerNameIgnoreCase(String status, String customerName);
+    boolean existsByClientIdAndCreatedAtAfter(String clientId, LocalDateTime cutoff);
 
     @Query("""
         select coalesce(sum(o.totalAmount), 0)

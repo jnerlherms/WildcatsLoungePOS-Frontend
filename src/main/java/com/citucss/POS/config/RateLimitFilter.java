@@ -25,7 +25,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         "{\"message\":\"Too many requests. Please wait and try again.\"}";
 
     private static final List<Rule> RULES = List.of(
-        new Rule("POST", "^/api/orders$", 12, Duration.ofMinutes(1)),
+        new Rule("POST", "^/api/orders$", 5, Duration.ofMinutes(10)),
         new Rule("POST", "^/api/orders/counter-sale$", 30, Duration.ofMinutes(1)),
         new Rule("POST", "^/api/orders/\\d+/pay-online$", 10, Duration.ofMinutes(1)),
         new Rule("POST", "^/api/orders/\\d+/pay-cash$", 30, Duration.ofMinutes(1)),

@@ -56,13 +56,6 @@ export default function OrderQueue({ orders, onRefresh }) {
   }, []);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      onRefresh(true);
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [onRefresh]);
-
-  useEffect(() => {
     if (!selectedOrder) return;
     const updated = orders.find((order) => order.id === selectedOrder.id);
     if (updated) setSelectedOrder(updated);

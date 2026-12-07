@@ -67,21 +67,33 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final StaffShiftRepository staffShiftRepository;
+    private final QrAccessService qrAccessService;
     private final Path receiptsDir;
     private final long unpaidTimeoutMinutes;
+    private final int maxActiveOrdersPerClient;
+    private final int maxActiveOrdersPerName;
+    private final long orderCooldownSeconds;
 
     public OrderService(
         OrderRepository orderRepository,
         ProductRepository productRepository,
         StaffShiftRepository staffShiftRepository,
+        QrAccessService qrAccessService,
         @Value("${app.upload.dir:uploads}") String uploadDir,
-        @Value("${app.orders.unpaid-timeout-minutes:15}") long unpaidTimeoutMinutes
+        @Value("${app.orders.unpaid-timeout-minutes:5}") long unpaidTimeoutMinutes,
+        @Value("${app.orders.max-active-per-client:2}") int maxActiveOrdersPerClient,
+        @Value("${app.orders.max-active-per-name:3}") int maxActiveOrdersPerName,
+        @Value("${app.orders.cooldown-seconds:60}") long orderCooldownSeconds
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.staffShiftRepository = staffShiftRepository;
+        this.qrAccessService = qrAccessService;
         this.receiptsDir = Paths.get(uploadDir).toAbsolutePath().normalize().resolve("receipts");
         this.unpaidTimeoutMinutes = unpaidTimeoutMinutes;
+        this.maxActiveOrdersPerClient = maxActiveOrdersPerClient;
+        this.maxActiveOrdersPerName = maxActiveOrdersPerName;
+        this.orderCooldownSeconds = orderCooldownSeconds;
     }
 
     public List<OrderResponse> getOrders(String status) {
@@ -119,10 +131,23 @@ public class OrderService {
 
     @Transactional
     public OrderResponse createOrder(OrderRequest request) {
+        if (!qrAccessService.verifyToken(request.getQrToken())) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Invalid QR code. Please scan the in-store QR code again."
+            );
+        }
         if (request.getCustomerName() == null || request.getCustomerName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Customer name is required.");
         }
-        Map<Long, Product> loadedProducts = validateAndReserveStock(request.getItems());
+        String customerName = request.getCustomerName().trim();
+        String clientId = request.getClientId() == null ? "" : request.getClientId().trim();
+        if (clientId.isBlank()) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Customer session is required. Please refresh the menu and try again."
+            );
+        }
 
         String paymentMethod = request.getPaymentMethod() != null && !request.getPaymentMethod().isBlank()
             ? request.getPaymentMethod().trim().toUpperCase()
@@ -138,33 +163,36 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order type must be DINE_IN or TAKE_OUT.");
         }
 
-        List<OrderItemRequest> pastryItems = new ArrayList<>();
-        List<OrderItemRequest> baristaItems = new ArrayList<>();
-        for (OrderItemRequest item : request.getItems()) {
-            if (requiresBarista(loadedProducts.get(item.getProductId()))) {
-                baristaItems.add(item);
-            } else {
-                pastryItems.add(item);
-            }
-        }
-
         LocalDateTime now = LocalDateTime.now();
-        String customerName = request.getCustomerName().trim();
-        OrderResponse pastryResponse = null;
-        if (!pastryItems.isEmpty()) {
-            pastryResponse = saveCustomerOrder(
-                pastryItems, loadedProducts, customerName, paymentMethod, orderType,
-                "COMPLETED", now
+        if (orderRepository.existsByClientIdAndCreatedAtAfter(
+            clientId,
+            now.minusSeconds(orderCooldownSeconds)
+        )) {
+            throw new ResponseStatusException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "Please wait a moment before placing another order."
+            );
+        }
+        if (orderRepository.countByStatusAndClientId("PENDING_PAYMENT", clientId) >= maxActiveOrdersPerClient) {
+            throw new ResponseStatusException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "You already have active orders. Please wait for payment or expiration before ordering again."
+            );
+        }
+        if (orderRepository.countByStatusAndCustomerNameIgnoreCase(
+            "PENDING_PAYMENT",
+            customerName
+        ) >= maxActiveOrdersPerName) {
+            throw new ResponseStatusException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "Too many active orders for this name. Please wait before ordering again."
             );
         }
 
-        if (baristaItems.isEmpty()) {
-            return pastryResponse;
-        }
-
+        Map<Long, Product> loadedProducts = validateAndReserveStock(request.getItems());
         return saveCustomerOrder(
-            baristaItems, loadedProducts, customerName, paymentMethod, orderType,
-            "PENDING_PAYMENT", now.plusSeconds(1)
+            request.getItems(), loadedProducts, customerName, clientId, paymentMethod, orderType,
+            "PENDING_PAYMENT", now
         );
     }
 
@@ -172,6 +200,7 @@ public class OrderService {
         List<OrderItemRequest> items,
         Map<Long, Product> loadedProducts,
         String customerName,
+        String clientId,
         String paymentMethod,
         String orderType,
         String status,
@@ -180,6 +209,7 @@ public class OrderService {
         Order order = new Order();
         order.setOrderNumber(generateOrderNumber(now));
         order.setCustomerName(customerName);
+        order.setClientId(clientId);
         order.setCreatedAt(now);
         order.setStatus(status);
         order.setPaymentMethod(paymentMethod);
@@ -325,6 +355,11 @@ public class OrderService {
             && !normalized.contains("dessert");
     }
 
+    private boolean orderRequiresBarista(Order order) {
+        return order.getItems().stream()
+            .anyMatch(item -> item.getProduct() != null && requiresBarista(item.getProduct()));
+    }
+
     private BigDecimal calculateItemsTotal(
         List<OrderItemRequest> items,
         Map<Long, Product> loadedProducts
@@ -466,9 +501,14 @@ public class OrderService {
         order.setAmountPaid(amountPaid);
         order.setChangeAmount(amountPaid.subtract(order.getTotalAmount()));
         LocalDateTime paidAt = LocalDateTime.now();
-        order.setStatus("PAID");
+        boolean requiresBarista = orderRequiresBarista(order);
+        order.setStatus(requiresBarista ? "PAID" : "COMPLETED");
         order.setPaidAt(paidAt);
-        order.setPrepareAfter(lunchHoldUntil(paidAt));
+        if (requiresBarista) {
+            order.setPrepareAfter(lunchHoldUntil(paidAt));
+        } else {
+            order.setCompletedAt(paidAt);
+        }
         if (request != null && request.getStaff1() != null && !request.getStaff1().isBlank()) {
             String staff1 = request.getStaff1().trim();
             validateScheduledStaff(staff1);
@@ -511,9 +551,14 @@ public class OrderService {
         order.setAmountPaid(paid);
         order.setChangeAmount(paid.subtract(order.getTotalAmount()));
         LocalDateTime paidAt = LocalDateTime.now();
-        order.setStatus("PAID");
+        boolean requiresBarista = orderRequiresBarista(order);
+        order.setStatus(requiresBarista ? "PAID" : "COMPLETED");
         order.setPaidAt(paidAt);
-        order.setPrepareAfter(lunchHoldUntil(paidAt));
+        if (requiresBarista) {
+            order.setPrepareAfter(lunchHoldUntil(paidAt));
+        } else {
+            order.setCompletedAt(paidAt);
+        }
         if (staff1 != null && !staff1.isBlank()) {
             String trimmedName = staff1.trim();
             validateScheduledStaff(trimmedName);
@@ -573,7 +618,7 @@ public class OrderService {
         return toResponse(orderRepository.save(order));
     }
 
-    @Scheduled(fixedDelay = 60000)
+    @Scheduled(fixedDelay = 30000)
     @Transactional
     public int expireStaleUnpaidOrders() {
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(unpaidTimeoutMinutes);

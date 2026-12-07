@@ -4,6 +4,8 @@ import java.util.List;
 
 public class OrderRequest {
     private String customerName;
+    private String clientId;
+    private String qrToken;
     private String paymentMethod;
     private String orderType;
     private List<OrderItemRequest> items;
@@ -14,6 +16,22 @@ public class OrderRequest {
 
     public void setCustomerName(String customerName) {
         this.customerName = customerName;
+    }
+
+    public String getClientId() {
+        return clientId;
+    }
+
+    public void setClientId(String clientId) {
+        this.clientId = clientId;
+    }
+
+    public String getQrToken() {
+        return qrToken;
+    }
+
+    public void setQrToken(String qrToken) {
+        this.qrToken = qrToken;
     }
 
     public String getPaymentMethod() {

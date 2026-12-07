@@ -28,6 +28,9 @@ public class Order {
     @Column(name = "customer_name", nullable = false, length = 100)
     private String customerName;
 
+    @Column(name = "client_id", length = 64)
+    private String clientId;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -103,6 +106,14 @@ public class Order {
 
     public void setCustomerName(String customerName) {
         this.customerName = customerName;
+    }
+
+    public String getClientId() {
+        return clientId;
+    }
+
+    public void setClientId(String clientId) {
+        this.clientId = clientId;
     }
 
     public LocalDateTime getCreatedAt() {

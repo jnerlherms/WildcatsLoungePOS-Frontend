@@ -6,6 +6,26 @@ import Toast, { ToastContainer } from "./Toast";
 
 const formatMoney = (value) => `₱${Number(value || 0).toFixed(2)}`;
 
+const CLIENT_ID_KEY = "pos_customer_client_id";
+
+const loadClientId = () => {
+  try {
+    const existing = localStorage.getItem(CLIENT_ID_KEY);
+    if (existing) return existing;
+    const generated =
+      window.crypto && typeof window.crypto.randomUUID === "function"
+        ? window.crypto.randomUUID()
+        : `client-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    localStorage.setItem(CLIENT_ID_KEY, generated);
+    return generated;
+  } catch {
+    return `client-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+};
+
+const loadQrToken = () =>
+  new URLSearchParams(window.location.search).get("qr") || "";
+
 const getSizeOptions = (product) => {
   if (!product?.customizable || product.sizeOption === false) return [];
   if (product.sizeOptionsJson) {
@@ -187,6 +207,8 @@ export default function CustomerMenu({
   onSeedSampleData,
   seeding,
 }) {
+  const [clientId] = useState(loadClientId);
+  const [qrToken] = useState(loadQrToken);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -508,6 +530,8 @@ export default function CustomerMenu({
     try {
       const created = await posApi.createOrder({
         customerName: customerName.trim(),
+        clientId,
+        qrToken,
         paymentMethod,
         orderType,
         items: cart.map((item) => ({
