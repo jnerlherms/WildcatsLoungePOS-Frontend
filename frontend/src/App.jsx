@@ -147,6 +147,8 @@ export default function App() {
   const [loginPin, setLoginPin] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
 
   // QR verification state for /menu
   const [qrStatus, setQrStatus] = useState("checking"); // "checking" | "valid" | "invalid"
@@ -602,6 +604,7 @@ export default function App() {
   }, [activeView, staffSession?.token]);
 
   const handleStaffLogout = async () => {
+    setLogoutBusy(true);
     try {
       await posApi.logoutStaffSession();
     } catch {
@@ -611,6 +614,8 @@ export default function App() {
     setStaffSession(null);
     setLoginPin("");
     setLoginError("");
+    setShowLogoutConfirm(false);
+    setLogoutBusy(false);
   };
 
   if (!isCustomerMenu && !staffSession) {
@@ -754,7 +759,11 @@ export default function App() {
               <span className="sidebar-staff-name">
                 Logged in as <strong>{staffSession?.name}</strong>
               </span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={handleStaffLogout}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowLogoutConfirm(true)}
+              >
                 Logout
               </button>
             </div>
@@ -893,6 +902,37 @@ export default function App() {
         )}
         </main>
       </div>
+
+      {showLogoutConfirm && (
+        <div className="modal-backdrop">
+          <div className="modal modal-compact">
+            <div className="modal-header">
+              <h3>Confirm Logout</h3>
+            </div>
+            <p className="muted">
+              Are you sure you want to log out of Wildcats Lounge POS?
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setShowLogoutConfirm(false)}
+                disabled={logoutBusy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={handleStaffLogout}
+                disabled={logoutBusy}
+              >
+                {logoutBusy ? "Logging out..." : "Logout"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

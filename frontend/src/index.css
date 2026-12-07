@@ -3119,6 +3119,10 @@ textarea.input {
   width: 100%;
 }
 
+.sidebar-footer .btn:active:not(:disabled) {
+  transform: none;
+}
+
 .brand-mark.sidebar-menu-float {
   position: fixed;
   top: 1rem;

@@ -551,6 +551,15 @@ export default function CustomerMenu({
     }
   };
 
+  const openOrderStatus = async (id) => {
+    try {
+      const order = await posApi.getOrderById(id);
+      setActiveOrder(order);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   const openOrderList = async () => {
     setShowOrderList(true);
     const results = await Promise.allSettled(
@@ -725,7 +734,7 @@ export default function CustomerMenu({
             className="btn btn-ghost btn-sm"
             onClick={
               savedOrderIds.length === 1
-                ? () => setActiveOrder({ id: savedOrderIds[0] })
+                ? () => openOrderStatus(savedOrderIds[0])
                 : openOrderList
             }
           >
