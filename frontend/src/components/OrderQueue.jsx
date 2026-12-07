@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { posApi } from "../api/posApi";
+import { BACKEND_BASE, posApi } from "../api/posApi";
 import {
   formatStaffOnDuty,
   getTodayIso,
@@ -41,6 +41,13 @@ export default function OrderQueue({ orders, onRefresh }) {
   const [baristaOvertime, setBaristaOvertime] = useState(false);
   const [baristaCover, setBaristaCover] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [loading, setLoading] = useState(true);
+  const [staffLoading, setStaffLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setLoading(false), 350);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -87,13 +94,18 @@ export default function OrderQueue({ orders, onRefresh }) {
           setBaristaOvertime(false);
           setBaristaCover(false);
         }
+      } finally {
+        if (!cancelled) setStaffLoading(false);
       }
     };
     syncActiveBarista();
-    const timer = setInterval(syncActiveBarista, 4000);
+    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
+    eventSource.addEventListener("attendance-updated", () => {
+      syncActiveBarista();
+    });
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      eventSource.close();
     };
   }, []);
 
@@ -175,27 +187,31 @@ export default function OrderQueue({ orders, onRefresh }) {
       <div className="staff-field staff-field-standalone">
         <div className="field">
           <span>Staff/s on Duty</span>
-          <div
-            className={`input staff-status${
-              staffOnDuty
+          {staffLoading ? (
+            <div className="input skeleton-block" style={{ minHeight: "42px", width: "100%" }} />
+          ) : (
+            <div
+              className={`input staff-status${
+                staffOnDuty
+                  ? baristaOvertime
+                    ? " overtime"
+                    : baristaCover
+                      ? " cover"
+                      : " active"
+                  : " inactive"
+              }`}
+            >
+              {staffOnDuty
                 ? baristaOvertime
-                  ? " overtime"
+                  ? `${staffOnDuty} — Overtime`
                   : baristaCover
-                    ? " cover"
-                    : " active"
-                : " inactive"
-            }`}
-          >
-            {staffOnDuty
-              ? baristaOvertime
-                ? `${staffOnDuty} — Overtime`
-                : baristaCover
-                  ? `${staffOnDuty} — Cover Shift`
-                  : staffOnDuty
-              : lunchBreak
-              ? "Lunch Break — No Staff Timed In"
-              : "No Staff Timed In"}
-          </div>
+                    ? `${staffOnDuty} — Cover Shift`
+                    : staffOnDuty
+                : lunchBreak
+                ? "Lunch Break — No Staff Timed In"
+                : "No Staff Timed In"}
+            </div>
+          )}
         </div>
       </div>
 
@@ -207,7 +223,13 @@ export default function OrderQueue({ orders, onRefresh }) {
           </span>
         </div>
 
-        {paidOrders.length === 0 ? (
+        {loading ? (
+          <div className="barista-grid">
+            {[1, 2, 3].map((i) => (
+              <article key={i} className="panel barista-card skeleton-block" style={{ minHeight: "220px" }} />
+            ))}
+          </div>
+        ) : paidOrders.length === 0 ? (
           <div className="panel empty-state">
             <p>No paid orders in the order queue right now.</p>
           </div>

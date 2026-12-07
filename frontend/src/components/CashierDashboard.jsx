@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { posApi } from "../api/posApi";
+import { BACKEND_BASE, posApi } from "../api/posApi";
 import {
   formatStaffOnDuty,
   getScheduledStaffNames,
@@ -416,14 +416,14 @@ export function SalesSummaryPanel({ canPickDate = true }) {
 
   return (
     <section className="panel summary-panel">
-      <div className="section-heading">
-        <div>
+      <div className="section-heading summary-heading">
+        <div className="summary-heading-copy">
           <h2>End-of-Day Sales Summary</h2>
           <span className="muted">
             Sales totals for the selected period.
           </span>
         </div>
-        <div className="form-actions">
+        <div className="form-actions summary-controls">
           {canPickDate && (
             <>
               <div className="field">
@@ -464,13 +464,6 @@ export function SalesSummaryPanel({ canPickDate = true }) {
             disabled={loading}
           >
             {loading ? "Loading..." : "Refresh"}
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => window.print()}
-          >
-            Print Summary
           </button>
         </div>
       </div>
@@ -597,6 +590,7 @@ export default function CashierDashboard({
   const [staffOnDuty, setStaffOnDuty] = useState("");
   const [cashierOvertime, setCashierOvertime] = useState(false);
   const [cashierCover, setCashierCover] = useState(false);
+  const [staffLoading, setStaffLoading] = useState(true);
   const [lunchStaffName, setLunchStaffName] = useState("");
   const [lunchStaffNames, setLunchStaffNames] = useState([]);
   const [lunchStaffConfirmed, setLunchStaffConfirmed] = useState(false);
@@ -636,13 +630,18 @@ export default function CashierDashboard({
           setCashierOvertime(false);
           setCashierCover(false);
         }
+      } finally {
+        if (!cancelled) setStaffLoading(false);
       }
     };
     syncActiveCashier();
-    const timer = setInterval(syncActiveCashier, 4000);
+    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
+    eventSource.addEventListener("attendance-updated", () => {
+      syncActiveCashier();
+    });
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      eventSource.close();
     };
   }, []);
 
@@ -683,10 +682,13 @@ export default function CashierDashboard({
 
   useEffect(() => {
     if (subTab !== "counter" && subTab !== "walk-in") return;
-    const timer = setInterval(() => {
+    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
+    eventSource.addEventListener("orders-updated", () => {
       onRefresh(true);
-    }, 5000);
-    return () => clearInterval(timer);
+    });
+    return () => {
+      eventSource.close();
+    };
   }, [subTab, onRefresh]);
 
   const lunchBreak = isLunchBreakAt(new Date(now));
@@ -832,25 +834,29 @@ export default function CashierDashboard({
             ) : (
               <div className="field staff-field">
                 <span>Staff/s on Duty</span>
-                <div
-                  className={`input staff-status${
-                    staffOnDuty
+                {staffLoading ? (
+                  <div className="input skeleton-block" style={{ minHeight: "42px", width: "100%" }} />
+                ) : (
+                  <div
+                    className={`input staff-status${
+                      staffOnDuty
+                        ? cashierOvertime
+                          ? " overtime"
+                          : cashierCover
+                            ? " cover"
+                            : " active"
+                        : " inactive"
+                    }`}
+                  >
+                    {staffOnDuty
                       ? cashierOvertime
-                        ? " overtime"
+                        ? `${staffOnDuty} - Overtime`
                         : cashierCover
-                          ? " cover"
-                          : " active"
-                      : " inactive"
-                  }`}
-                >
-                  {staffOnDuty
-                    ? cashierOvertime
-                      ? `${staffOnDuty} - Overtime`
-                      : cashierCover
-                        ? `${staffOnDuty} - Cover Shift`
-                        : staffOnDuty
-                    : "No Staff Timed In"}
-                </div>
+                          ? `${staffOnDuty} - Cover Shift`
+                          : staffOnDuty
+                      : "No Staff Timed In"}
+                  </div>
+                )}
               </div>
             )}
             <div className="counter-toolbar-actions">

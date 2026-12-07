@@ -1,5 +1,6 @@
 package com.citucss.POS.config;
 
+import com.citucss.POS.dto.StaffUserResponse;
 import com.citucss.POS.service.ManagerSessionService;
 import com.citucss.POS.service.StaffSessionService;
 import jakarta.servlet.FilterChain;
@@ -43,6 +44,23 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
 
         String auth = request.getHeader(ManagerSessionService.TOKEN_HEADER);
         boolean hasBearer = auth != null && auth.startsWith("Bearer ") && !auth.substring(7).trim().isEmpty();
+
+        // Admin-only endpoints require a valid staff session with ADMIN role.
+        if (isAdminProtected(path)) {
+            StaffUserResponse user;
+            try {
+                user = staffSessionService.validateUser(auth);
+            } catch (Exception ex) {
+                reject(request, response);
+                return;
+            }
+            if (!hasRole(user.getRole(), "ADMIN")) {
+                rejectForbidden(request, response);
+                return;
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         // Manager-only protected endpoints require a valid manager session.
         if (isManagerProtected(path, method)) {
@@ -97,6 +115,42 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.getWriter().write(EXPIRED_BODY);
+    }
+
+    private void rejectForbidden(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String origin = request.getHeader("Origin");
+        if (origin != null && !origin.isBlank()) {
+            response.setHeader("Access-Control-Allow-Origin", origin);
+            response.setHeader("Vary", "Origin");
+        }
+        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write("{\"message\":\"Admin access required.\"}");
+    }
+
+    private boolean isAdminProtected(String path) {
+        if (path.equals("/api/staff-users")) {
+            return true;
+        }
+        if (!path.startsWith("/api/staff-users/")) {
+            return false;
+        }
+        return !isPublicAuthEndpoint(path)
+            && !path.equals("/api/staff-users/staff-logout")
+            && !path.equals("/api/staff-users/logout");
+    }
+
+    private boolean hasRole(String roles, String targetRole) {
+        if (roles == null || roles.isBlank()) {
+            return false;
+        }
+        for (String part : roles.split(",")) {
+            if (targetRole.equalsIgnoreCase(part.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isPublicAuthEndpoint(String path) {

@@ -105,7 +105,6 @@ export default function AttendanceHistory() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Date</th>
                 <th>Staff</th>
                 <th>Time In</th>
                 <th>Time Out</th>
@@ -116,7 +115,6 @@ export default function AttendanceHistory() {
             <tbody>
               {[1, 2, 3].map((i) => (
                 <tr key={i}>
-                  <td><div className="skeleton-block" style={{ width: "80px", height: "20px" }} /></td>
                   <td><div className="skeleton-block" style={{ width: "100px", height: "20px" }} /></td>
                   <td><div className="skeleton-block" style={{ width: "50px", height: "20px" }} /></td>
                   <td><div className="skeleton-block" style={{ width: "50px", height: "20px" }} /></td>
@@ -136,7 +134,6 @@ export default function AttendanceHistory() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Date</th>
                 <th>Staff</th>
                 <th>Time In</th>
                 <th>Time Out</th>
@@ -147,7 +144,6 @@ export default function AttendanceHistory() {
             <tbody>
               {records.map((record) => (
                 <tr key={record.id}>
-                  <td>{formatDate(record.attendanceDate)}</td>
                   <td>
                     <strong>{record.staffName}</strong>
                   </td>

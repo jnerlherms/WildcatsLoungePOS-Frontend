@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 html {
   scrollbar-gutter: stable;
 }
@@ -191,7 +195,7 @@ h3,
 /* Layouts & Panels */
 .pos-layout {
   display: grid;
-  grid-template-columns: 1fr 395px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   gap: 1.35rem;
   align-items: start;
 }
@@ -491,29 +495,45 @@ h3,
 
 .cart-row {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 0.5rem;
   background: var(--order-highlight);
   border: 1px solid #9ca3af;
   border-radius: 10px;
-  padding: 0.55rem 0.65rem;
+  padding: 0.65rem 0.75rem;
 }
 
-.cart-row:hover {
-  background: #bfc5cd;
+.cart-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
 }
 
 .cart-row-info {
   display: flex;
   flex-direction: column;
   font-size: 0.9rem;
+  min-width: 0;
+  flex: 1;
 }
 
 .cart-row-actions {
   display: flex;
   align-items: center;
-  gap: 0.32rem;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding-top: 0.25rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.cart-row-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .qty-btn,
@@ -839,6 +859,18 @@ textarea.input {
   margin-bottom: 1.2rem;
 }
 
+@media (max-width: 1100px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 550px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -890,17 +922,46 @@ textarea.input {
   max-width: 100%;
 }
 
+.products-panel,
+.categories-panel,
+.attendance-records-panel {
+  overflow-x: auto;
+}
+
+.attendance-override-panel {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .duty-override-row {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .duty-override-row .btn {
+    width: 100%;
+  }
+
+  .attendance-override-panel .date-picker,
+  .attendance-override-panel .date-picker-trigger,
+  .attendance-override-panel .filter-dropdown,
+  .attendance-override-panel .filter-dropdown-trigger {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
 .data-table {
   width: 100%;
   border-collapse: separate;
-  border-spacing: 0 0.4rem;
+  border-spacing: 0 0.2rem;
   font-size: 0.9rem;
 }
 
 .data-table th,
 .data-table td {
   text-align: left;
-  padding: 0.72rem 0.65rem;
+  padding: 0.32rem 0.6rem;
 }
 
 .data-table thead th {
@@ -955,9 +1016,8 @@ textarea.input {
     flex-direction: column;
   }
 
-  .attendance-overview {
-    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-    gap: 0.5rem;
+  .attendance-actions {
+    flex-wrap: wrap;
   }
 
   .attendance-actions {
@@ -1370,6 +1430,10 @@ textarea.input {
 .modal-form-grid {
     grid-template-columns: 1fr;
   }
+
+  .two-col {
+    grid-template-columns: 1fr;
+  }
 }
 
 .order-staff-detail {
@@ -1468,13 +1532,19 @@ textarea.input {
   position: fixed;
   top: 1.25rem;
   left: 50%;
-  z-index: 80;
+  z-index: 140;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   width: min(360px, calc(100vw - 2rem));
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .app-body.staff-layout .app-notification-container {
+    top: 5.25rem;
+  }
 }
 
 .app-notification {
@@ -1850,13 +1920,14 @@ textarea.input {
 .section-heading {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 0.9rem;
 }
 
-.section-heading h2 {
+.section-heading h2,
+.section-heading h3 {
   margin: 0;
 }
 
@@ -1866,9 +1937,53 @@ textarea.input {
   gap: 0.5rem;
 }
 
-.orders-limit .input {
-  width: auto;
-  min-width: 5rem;
+.section-heading .form-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.summary-heading {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.summary-heading-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.summary-controls {
+  display: flex;
+  gap: 0.75rem;
+  width: 100%;
+  justify-content: flex-start;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.summary-controls .field {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.summary-controls .btn {
+  min-height: 42px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  align-self: flex-end;
+}
+
+@media (max-width: 760px) {
+  .summary-controls .field,
+  .summary-controls .btn {
+    flex: 1 1 100%;
+    width: 100%;
+  }
 }
 
 .customer-callout {
@@ -2105,10 +2220,9 @@ textarea.input {
 
   .cart-panel {
     position: static;
-  }
-
-  .kpi-grid {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
   }
 
   .callout-box,
@@ -2236,7 +2350,7 @@ textarea.input {
 
 .date-picker-trigger {
   width: 100%;
-  min-width: 220px;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2265,12 +2379,12 @@ textarea.input {
 
 .filter-dropdown {
   position: relative;
-  min-width: 220px;
+  min-width: 0;
 }
 
 .filter-dropdown-trigger {
   width: 100%;
-  min-width: 220px;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2297,7 +2411,8 @@ textarea.input {
   box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.15);
 }
 
-.filter-dropdown-trigger > span:first-child {
+.filter-dropdown-trigger > span:first-child,
+.date-picker-trigger > span:first-child {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -2514,13 +2629,20 @@ textarea.input {
 
 .attendance-overview {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 0.75rem;
   margin-bottom: 1.25rem;
 }
 
+@media (min-width: 701px) {
+  .attendance-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .attendance-overview-card {
   width: 100%;
+  min-width: 0;
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -2544,10 +2666,20 @@ textarea.input {
 
 .attendance-overview-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
   margin-bottom: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.attendance-overview-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.attendance-overview-card .muted {
+  overflow-wrap: anywhere;
 }
 
 .attendance-overview-badge {
@@ -2556,6 +2688,9 @@ textarea.input {
   background: var(--order-highlight);
   font-size: 0.72rem;
   font-weight: 700;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
 }
 
 .attendance-overview-name {
@@ -2892,6 +3027,20 @@ textarea.input {
   transform: translateY(0);
 }
 
+@media (hover: none), (pointer: coarse) {
+  .brand-mark.sidebar-menu-toggle:hover::after,
+  .brand-mark.sidebar-menu-toggle:focus-visible::after,
+  .brand-mark.sidebar-menu-toggle:active::after {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  .brand-mark.sidebar-menu-toggle.show-tooltip::after {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .menu-arrow {
   display: inline-flex;
   align-items: center;
@@ -2996,6 +3145,13 @@ textarea.input {
 
 .app-body.staff-layout .main-content {
   padding-top: 3.75rem;
+}
+
+@media (max-width: 900px) {
+  .app-body.staff-layout .main-content,
+  .app-body.staff-layout.sidebar-hidden .main-content {
+    padding-top: 5.5rem;
+  }
 }
 
 .sidebar.collapsed {
@@ -3267,6 +3423,9 @@ textarea.input {
 }
 
 @media (max-width: 900px) {
+  .brand-mark.sidebar-menu-float {
+    display: none !important;
+  }
   .subnav {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
@@ -3308,12 +3467,19 @@ textarea.input {
     width: 100%;
     flex: auto;
     display: block;
-    position: static;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 120;
     height: auto;
-    max-height: 800px;
-    overflow: hidden;
+    max-height: min(78dvh, 44rem);
+    padding: 0.85rem;
+    overflow-y: auto;
+    overflow-x: hidden;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
     transition: max-height 0.3s ease, padding-top 0.3s ease,
-      padding-bottom 0.3s ease, opacity 0.3s ease, visibility 0.3s;
+      padding-bottom 0.3s ease, box-shadow 0.3s ease;
   }
 
   .sidebar-inner {
@@ -3324,6 +3490,22 @@ textarea.input {
     overflow: visible;
     transform: none;
     opacity: 1;
+  }
+
+  .sidebar .sidebar-header,
+  .sidebar.is-hidden .sidebar-header {
+    display: flex;
+    align-items: center;
+    min-height: 38px;
+    margin: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .sidebar .sidebar-header .brand,
+  .sidebar.is-hidden .sidebar-header .brand {
+    align-items: center;
+    width: 100%;
   }
 
   .menu-arrow-desktop {
@@ -3373,19 +3555,42 @@ textarea.input {
   .sidebar.is-hidden {
     width: 100%;
     flex-basis: auto;
-    max-height: 0;
-    padding-top: 0;
-    padding-bottom: 0;
-    padding-left: 0.85rem;
-    padding-right: 0.85rem;
+    max-height: 4.1rem;
+    padding: 0.85rem;
     border-right-width: 1px;
-    opacity: 0;
-    visibility: hidden;
+    opacity: 1;
+    visibility: visible;
+    overflow: hidden;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 120;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   }
 
   .sidebar.is-hidden .sidebar-inner {
     transform: none;
     opacity: 1;
+  }
+
+  .sidebar .side-nav,
+  .sidebar .side-nav-label,
+  .sidebar .sidebar-footer {
+    transition: opacity 0.2s ease;
+  }
+
+  .sidebar.is-hidden .side-nav,
+  .sidebar.is-hidden .side-nav-label,
+  .sidebar.is-hidden .sidebar-footer {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .sidebar.is-hidden .sidebar-header {
+    margin: 0;
+    padding: 0;
+    border-bottom: 0;
   }
 }
 

@@ -73,22 +73,32 @@ public class OrderController {
 
     @PostMapping
     public ResponseEntity<OrderResponse> createOrder(@RequestBody OrderRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.createOrder(request));
+        OrderResponse created = orderService.createOrder(request);
+        SseController.broadcast("orders-updated", created);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PostMapping("/counter-sale")
     public List<OrderResponse> createCounterSale(@RequestBody CounterSaleRequest request) {
-        return orderService.createCounterSale(request);
+        List<OrderResponse> res = orderService.createCounterSale(request);
+        SseController.broadcast("orders-updated", res);
+        return res;
     }
 
     @PostMapping("/cleanup-unpaid")
     public Map<String, Integer> cleanupUnpaidOrders() {
-        return Map.of("expiredCount", orderService.expireStaleUnpaidOrders());
+        int count = orderService.expireStaleUnpaidOrders();
+        if (count > 0) {
+            SseController.broadcast("orders-updated", count);
+        }
+        return Map.of("expiredCount", count);
     }
 
     @PostMapping("/{id}/pay-cash")
     public OrderResponse payCash(@PathVariable Long id, @RequestBody CashPaymentRequest request) {
-        return orderService.payCash(id, request);
+        OrderResponse res = orderService.payCash(id, request);
+        SseController.broadcast("orders-updated", res);
+        return res;
     }
 
     @PostMapping(value = "/{id}/pay-online", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -98,7 +108,9 @@ public class OrderController {
         @RequestParam(value = "amountPaid", required = false) BigDecimal amountPaid,
         @RequestParam(value = "staff1", required = false) String staff1
     ) {
-        return orderService.payOnline(id, receipt, amountPaid, staff1);
+        OrderResponse res = orderService.payOnline(id, receipt, amountPaid, staff1);
+        SseController.broadcast("orders-updated", res);
+        return res;
     }
 
     @PostMapping("/{id}/notify")
@@ -106,7 +118,9 @@ public class OrderController {
         @PathVariable Long id,
         @RequestParam(value = "staff2", required = false) String staff2
     ) {
-        return orderService.notifyOrder(id, staff2);
+        OrderResponse res = orderService.notifyOrder(id, staff2);
+        SseController.broadcast("orders-updated", res);
+        return res;
     }
 
     @PostMapping("/{id}/complete")
@@ -114,12 +128,16 @@ public class OrderController {
         @PathVariable Long id,
         @RequestParam(value = "staff2", required = false) String staff2
     ) {
-        return orderService.completeOrder(id, staff2);
+        OrderResponse res = orderService.completeOrder(id, staff2);
+        SseController.broadcast("orders-updated", res);
+        return res;
     }
 
     @PostMapping("/{id}/void")
     public OrderResponse voidOrder(@PathVariable Long id) {
-        return orderService.voidOrder(id);
+        OrderResponse res = orderService.voidOrder(id);
+        SseController.broadcast("orders-updated", res);
+        return res;
     }
 }
 

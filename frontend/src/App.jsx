@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BACKEND_BASE, posApi } from "./api/posApi";
+import AdminDashboard from "./components/AdminDashboard";
 import AttendancePanel from "./components/AttendancePanel";
 import OrderQueue from "./components/OrderQueue";
 import CashierDashboard from "./components/CashierDashboard";
@@ -31,12 +32,16 @@ function resolveViewFromPath(pathname) {
   if (path.startsWith("/time")) return "attendance";
   if (path.startsWith("/schedule")) return "schedule";
   if (path.startsWith("/manager")) return "manager";
+  if (path.startsWith("/admin")) return "admin";
   return "cashier";
 }
 
 function resolvePathFromView(view, cashierSubTab) {
   if (view === "cashier") {
     return cashierSubTab === "qr" ? "/cashier?tab=qr" : "/cashier";
+  }
+  if (view === "admin") {
+    return "/admin";
   }
   return [...OPERATION_VIEWS, ...WALK_IN_VIEWS, ...MANAGEMENT_VIEWS]
     .find((item) => item.id === view)?.path || "/cashier";
@@ -63,13 +68,25 @@ function hasManagerRole(session) {
     .includes("MANAGER");
 }
 
+function hasAdminRole(session) {
+  return String(session?.role || "")
+    .split(",")
+    .map((role) => role.trim().toUpperCase())
+    .includes("ADMIN");
+}
+
 function isOutsideCafeHours(date = new Date()) {
   const hour = date.getHours();
   return hour < CAFE_OPENING_HOUR || hour >= CAFE_CLOSING_HOUR;
 }
 
 function staffAccessBlocked(session) {
-  return Boolean(session) && isOutsideCafeHours() && !hasManagerRole(session);
+  return (
+    Boolean(session) &&
+    isOutsideCafeHours() &&
+    !hasManagerRole(session) &&
+    !hasAdminRole(session)
+  );
 }
 
 export default function App() {
@@ -84,6 +101,8 @@ export default function App() {
       return true;
     }
   });
+  const [sidebarTooltipVisible, setSidebarTooltipVisible] = useState(false);
+  const sidebarTooltipTimerRef = useRef(null);
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -135,7 +154,12 @@ export default function App() {
   }, [activeView, cashierSubTab, staffSession]);
 
   useEffect(() => {
-    if (activeView === "menu" || !staffSession || hasManagerRole(staffSession)) {
+    if (
+      activeView === "menu" ||
+      !staffSession ||
+      hasManagerRole(staffSession) ||
+      hasAdminRole(staffSession)
+    ) {
       return;
     }
     const checkCafeHours = () => {
@@ -161,15 +185,59 @@ export default function App() {
     setActiveView(view.id);
     if (view.id === "cashier") setCashierSubTab("counter");
     if (view.id === "walk-in") setCashierSubTab("walk-in");
+    closeSidebarOnMobile();
     const currentUrl = `${window.location.pathname}${window.location.search}`;
     if (currentUrl !== view.path) {
       window.history.pushState({}, "", view.path);
     }
   };
 
+  const clearSidebarTooltipTimer = () => {
+    if (sidebarTooltipTimerRef.current) {
+      clearTimeout(sidebarTooltipTimerRef.current);
+      sidebarTooltipTimerRef.current = null;
+    }
+  };
+
+  const hideSidebarTooltip = () => {
+    clearSidebarTooltipTimer();
+    setSidebarTooltipVisible(false);
+  };
+
+  const handleSidebarTogglePointerDown = (event) => {
+    if (event.pointerType !== "touch") return;
+    clearSidebarTooltipTimer();
+    sidebarTooltipTimerRef.current = setTimeout(() => {
+      setSidebarTooltipVisible(true);
+    }, 1000);
+  };
+
+  const handleSidebarTogglePointerEnd = () => {
+    hideSidebarTooltip();
+  };
+
+  useEffect(() => () => clearSidebarTooltipTimer(), []);
+
+  const closeSidebarOnMobile = () => {
+    if (window.innerWidth > 900) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest(".sidebar")) {
+      active.blur();
+    }
+    setSidebarOpen(false);
+    try { localStorage.setItem("pos_sidebar_open", "0"); } catch {}
+  };
+
   const toggleSidebar = () => {
     const isMobile = window.innerWidth <= 900;
     const opening = !sidebarOpen;
+    hideSidebarTooltip();
+    if (!opening) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest(".sidebar")) {
+        active.blur();
+      }
+    }
     setSidebarOpen((v) => {
       const next = !v;
       try { localStorage.setItem('pos_sidebar_open', next ? '1' : '0'); } catch {}
@@ -185,6 +253,7 @@ export default function App() {
   const openMenuQr = () => {
     setActiveView("cashier");
     setCashierSubTab("qr");
+    closeSidebarOnMobile();
     const target = "/cashier?tab=qr";
     const currentUrl = `${window.location.pathname}${window.location.search}`;
     if (currentUrl !== target) {
@@ -254,20 +323,25 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (activeView === "menu" || !staffSession) return;
+    if (!staffSession) return;
+    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
+    
+    eventSource.addEventListener("orders-updated", () => {
+      refreshOrders();
+    });
 
-    refreshOrders();
-    const timer = setInterval(refreshOrders, 4000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") refreshOrders();
+    eventSource.addEventListener("attendance-updated", () => {
+      loadAll(true);
+    });
+
+    eventSource.onerror = () => {
+      // EventSource automatically attempts to reconnect on error
     };
-    document.addEventListener("visibilitychange", onVisible);
 
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
+      eventSource.close();
     };
-  }, [activeView, refreshOrders, staffSession]);
+  }, [staffSession, refreshOrders, loadAll]);
 
   useEffect(() => {
     if (activeView !== "menu") return;
@@ -432,8 +506,8 @@ export default function App() {
       setLoginError("Staff name is required.");
       return;
     }
-    if (!/^\d{4}$/.test(loginPin)) {
-      setLoginError("PIN must be 4 digits.");
+    if (!/^\d{4,8}$/.test(loginPin)) {
+      setLoginError("PIN must be 4 to 8 digits.");
       return;
     }
     setLoginBusy(true);
@@ -447,7 +521,20 @@ export default function App() {
       setLoginPin("");
       setLoginError("");
       if (window.location.pathname === LOGIN_PATH) {
-        window.history.replaceState({}, "", resolvePathFromView(activeView, cashierSubTab));
+        const nextView =
+          activeView === "admin" && !hasAdminRole(user)
+            ? "cashier"
+            : activeView === "cashier" && hasAdminRole(user)
+              ? "admin"
+              : activeView;
+        if (nextView !== activeView) {
+          setActiveView(nextView);
+        }
+        window.history.replaceState(
+          {},
+          "",
+          resolvePathFromView(nextView, cashierSubTab)
+        );
       }
     } catch (err) {
       setLoginError(err.message || "Invalid staff name or PIN.");
@@ -527,7 +614,7 @@ export default function App() {
           <section className="panel qr-lock-card">
             <span className="badge info">STAFF ACCESS</span>
             <h2>Login to POS</h2>
-            <p className="muted">Use your staff name and 4-digit PIN.</p>
+            <p className="muted">Use your staff name and 4 to 8-digit PIN.</p>
             <form className="stack-form" onSubmit={handleStaffLogin} style={{ width: "100%", maxWidth: 320, marginTop: 16 }}>
               <label className="field">
                 <span>Staff Name</span>
@@ -548,9 +635,9 @@ export default function App() {
                   data-lpignore="true"
                   className="pin-masked"
                   value={loginPin}
-                  onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                  maxLength={4}
-                  placeholder="4-digit PIN"
+                  onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                  maxLength={8}
+                  placeholder="4-8 digit PIN"
                 />
               </label>
               {loginError && <div className="alert error">{loginError}</div>}
@@ -584,28 +671,37 @@ export default function App() {
 
       <div className={`app-body${!isCustomerMenu ? " staff-layout" : ""}${!isCustomerMenu && !sidebarOpen ? " sidebar-hidden" : ""}`}>
         {!isCustomerMenu && (
-          <aside className={`sidebar${sidebarOpen ? "" : " is-hidden"}`} aria-hidden={!sidebarOpen}>
+          <aside
+            className={`sidebar${sidebarOpen ? "" : " is-hidden"}`}
+            aria-hidden={!sidebarOpen && window.innerWidth > 900 ? true : undefined}
+            inert={!sidebarOpen && window.innerWidth > 900 ? "" : undefined}
+          >
             <div className="sidebar-inner">
             <div className="sidebar-header">
               <div className="brand">
                 <button
                   type="button"
-                  className="brand-mark sidebar-menu-toggle"
+                  className={`brand-mark sidebar-menu-toggle${sidebarTooltipVisible ? " show-tooltip" : ""}`}
                   onClick={toggleSidebar}
-                  aria-label="Collapse Navigation Menu"
-                  data-tooltip="Collapse Navigation Menu"
+                  onPointerDown={handleSidebarTogglePointerDown}
+                  onPointerUp={handleSidebarTogglePointerEnd}
+                  onPointerLeave={handleSidebarTogglePointerEnd}
+                  onPointerCancel={handleSidebarTogglePointerEnd}
+                  onBlur={hideSidebarTooltip}
+                  aria-label={sidebarOpen ? "Collapse Navigation Menu" : "Open Navigation Menu"}
+                  data-tooltip={sidebarOpen ? "Collapse Navigation Menu" : "Open Navigation Menu"}
                 >
                   <span
                     className="material-symbols-outlined menu-arrow menu-arrow-desktop"
                     aria-hidden="true"
                   >
-                    chevron_left
+                    {sidebarOpen ? "chevron_left" : "chevron_right"}
                   </span>
                   <span
                     className="material-symbols-outlined menu-arrow menu-arrow-mobile"
                     aria-hidden="true"
                   >
-                    expand_less
+                    {sidebarOpen ? "expand_less" : "expand_more"}
                   </span>
                 </button>
                 <div>
@@ -654,8 +750,13 @@ export default function App() {
         {!isCustomerMenu && !sidebarOpen && (
           <button
             type="button"
-            className="brand-mark sidebar-menu-toggle sidebar-menu-float"
+            className={`brand-mark sidebar-menu-toggle sidebar-menu-float${sidebarTooltipVisible ? " show-tooltip" : ""}`}
             onClick={toggleSidebar}
+            onPointerDown={handleSidebarTogglePointerDown}
+            onPointerUp={handleSidebarTogglePointerEnd}
+            onPointerLeave={handleSidebarTogglePointerEnd}
+            onPointerCancel={handleSidebarTogglePointerEnd}
+            onBlur={hideSidebarTooltip}
             aria-label="Open Navigation Menu"
             data-tooltip="Open Navigation Menu"
           >
@@ -720,6 +821,28 @@ export default function App() {
             categories={categories}
             onRefresh={loadAll}
           />
+        ) : activeView === "admin" ? (
+          hasAdminRole(staffSession) ? (
+            <AdminDashboard onRefresh={loadAll} />
+          ) : (
+            <div className="status-tracker-wrap">
+              <section className="panel qr-lock-card">
+                <span className="badge danger">ADMIN ACCESS ONLY</span>
+                <h2>Admin Role Required</h2>
+                <p className="muted">
+                  You must log in at /login using an account with the Admin role
+                  to access /admin.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => navigateStaffView(OPERATION_VIEWS[0])}
+                >
+                  Go to Cashier Dashboard
+                </button>
+              </section>
+            </div>
+          )
         ) : activeView === "cashier" && cashierSubTab === "qr" ? (
           <MenuQrPanel />
         ) : (

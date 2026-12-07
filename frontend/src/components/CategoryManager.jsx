@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { posApi } from "../api/posApi";
 import FilterSelect from "./FilterSelect";
+import Toast, { ToastContainer } from "./Toast";
 
 const emptyForm = { name: "", description: "", categoryType: "DRINK" };
 
@@ -50,6 +51,8 @@ export default function CategoryManager({ categories, onRefresh }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [editError, setEditError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const updateAddField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -118,27 +121,42 @@ export default function CategoryManager({ categories, onRefresh }) {
     setEditError("");
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (category) => {
+    if (!category) return;
     setError("");
+    setDeleting(true);
     try {
-      await posApi.deleteCategory(id);
-      if (editingId === id) closeEdit();
+      await posApi.deleteCategory(category.id);
+      if (editingId === category.id) closeEdit();
+      setDeleteTarget(null);
       await onRefresh();
     } catch (err) {
+      setDeleteTarget(null);
       setError(err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
     <div className="manage-layout">
-      <section className="panel">
+      {error && !adding && !editingId && !deleteTarget && (
+        <ToastContainer>
+          <Toast
+            message={error}
+            type="error"
+            onClose={() => setError("")}
+          />
+        </ToastContainer>
+      )}
+      <section className="panel categories-panel">
         <div className="section-heading">
           <h2>Categories ({categories.length})</h2>
           <button type="button" className="btn btn-primary" onClick={openAdd}>
             Add Category
           </button>
         </div>
-        {error && !adding && <div className="alert error">{error}</div>}
+
         <div className="table-wrap">
           <table className="data-table">
             <thead>
@@ -184,7 +202,10 @@ export default function CategoryManager({ categories, onRefresh }) {
                         <button
                           type="button"
                           className="btn btn-danger btn-sm"
-                          onClick={() => handleDelete(cat.id)}
+                          onClick={() => {
+                            setError("");
+                            setDeleteTarget(cat);
+                          }}
                         >
                           Delete
                         </button>
@@ -231,6 +252,44 @@ export default function CategoryManager({ categories, onRefresh }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (deleting) return;
+            setDeleteTarget(null);
+          }}
+        >
+          <div className="modal modal-compact" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Confirm Delete Category</h3>
+            </div>
+            <p className="muted">
+              Are you sure you want to delete{" "}
+              <strong>{deleteTarget.name}</strong>? This action cannot be undone.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => handleDelete(deleteTarget)}
+                disabled={deleting}
+              >
+                {deleting ? "Deleting..." : "Delete Category"}
+              </button>
+            </div>
           </div>
         </div>
       )}

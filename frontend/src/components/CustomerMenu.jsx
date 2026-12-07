@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { posApi } from "../api/posApi";
+import { BACKEND_BASE, posApi } from "../api/posApi";
 import { isLunchBreakAt } from "../utils/staffStatus";
+import Toast, { ToastContainer } from "./Toast";
 
 const formatMoney = (value) => `₱${Number(value || 0).toFixed(2)}`;
 
@@ -223,43 +224,33 @@ export default function CustomerMenu({
     if (!activeOrder?.id) return;
     let cancelled = false;
 
-    const fetchStatus = async () => {
+    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/customer`);
+    eventSource.addEventListener("orders-updated", (event) => {
+      if (cancelled) return;
       try {
-        const latest = await posApi.getOrderById(activeOrder.id);
-        if (cancelled) return;
-        setActiveOrder(latest);
-        if (!ACTIVE_STATUSES.includes(latest.status)) {
-          const next = savedOrderIdsRef.current.filter((id) => id !== latest.id);
-          if (next.length !== savedOrderIdsRef.current.length) {
-            savedOrderIdsRef.current = next;
-            setSavedOrderIds(next);
-            saveOrderIds(next);
+        const data = JSON.parse(event.data);
+        const updated = Array.isArray(data)
+          ? data.find((o) => String(o.id) === String(activeOrder.id))
+          : data;
+        if (updated && String(updated.id) === String(activeOrder.id)) {
+          setActiveOrder(updated);
+          if (!ACTIVE_STATUSES.includes(updated.status)) {
+            const next = savedOrderIdsRef.current.filter((id) => id !== updated.id);
+            if (next.length !== savedOrderIdsRef.current.length) {
+              savedOrderIdsRef.current = next;
+              setSavedOrderIds(next);
+              saveOrderIds(next);
+            }
           }
         }
-      } catch {
-        if (!cancelled && !activeOrder.orderNumber) {
-          setActiveOrder(null);
-        }
-      }
-    };
+      } catch {}
+    });
 
-    fetchStatus();
-    if (
-      activeOrder.status === "COMPLETED" ||
-      activeOrder.status === "VOIDED" ||
-      activeOrder.status === "EXPIRED"
-    ) {
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const timer = setInterval(fetchStatus, 4000);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      eventSource.close();
     };
-  }, [activeOrder?.id, activeOrder?.status, activeOrder?.orderNumber]);
+  }, [activeOrder?.id]);
 
   const visibleProducts = products.filter((p) => {
     if (!p.active) return false;
@@ -883,7 +874,11 @@ export default function CustomerMenu({
           )}
         </div>
 
-        {error && <div className="alert error">{error}</div>}
+        {error && (
+          <ToastContainer>
+            <Toast message={error} type="error" onClose={() => setError("")} />
+          </ToastContainer>
+        )}
 
         <div className="cart-items">
           {cart.length === 0 ? (
@@ -904,32 +899,36 @@ export default function CustomerMenu({
                   </span>
                 </div>
                 <div className="cart-row-actions">
-                  <button
-                    type="button"
-                    className="qty-btn"
-                    onClick={() => updateQuantity(item.lineKey, -1)}
-                  >
-                    −
-                  </button>
-                  <span className="qty-value">{item.quantity}</span>
-                  <button
-                    type="button"
-                    className="qty-btn"
-                    onClick={() => updateQuantity(item.lineKey, 1)}
-                  >
-                    +
-                  </button>
-                  <span className="line-total">
-                    {formatMoney(item.unitPrice * item.quantity)}
-                  </span>
-                  <button
-                    type="button"
-                    className="remove-btn"
-                    onClick={() => removeFromCart(item.lineKey)}
-                    title="Remove item"
-                  >
-                    ×
-                  </button>
+                  <div className="cart-row-actions-left">
+                    <button
+                      type="button"
+                      className="qty-btn"
+                      onClick={() => updateQuantity(item.lineKey, -1)}
+                    >
+                      −
+                    </button>
+                    <span className="qty-value">{item.quantity}</span>
+                    <button
+                      type="button"
+                      className="qty-btn"
+                      onClick={() => updateQuantity(item.lineKey, 1)}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <span className="line-total">
+                      {formatMoney(item.unitPrice * item.quantity)}
+                    </span>
+                    <button
+                      type="button"
+                      className="remove-btn"
+                      onClick={() => removeFromCart(item.lineKey)}
+                      title="Remove item"
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
               </div>
             ))

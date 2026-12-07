@@ -53,7 +53,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
     e.preventDefault();
     setAuthError("");
     setPinError(false);
-    if (!/^\d{4}$/.test(managerPin)) { triggerPinError(""); return; }
+    if (!/^\d{4,8}$/.test(managerPin)) { triggerPinError(""); return; }
     try {
       const user = await posApi.loginManagerStaffUser({
         name: managerName.trim(),
@@ -68,7 +68,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
     }
   };
 
-  const handleManagerLogout = useCallback(async (message = "") => {
+  const handleManagerLogout = useCallback(async (message = "", redirect = true) => {
     const notice = typeof message === "string" ? message : "";
     try {
       await posApi.logoutManagerSession();
@@ -81,7 +81,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
     setManagerPin("");
     setAuthError(notice);
     setPinError(false);
-    if (window.location.pathname !== "/time") {
+    if (redirect && window.location.pathname !== "/time") {
       window.history.pushState({}, "", "/time");
       window.dispatchEvent(new PopStateEvent("popstate"));
     }
@@ -91,7 +91,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
     const current = initialManagerRef.current;
     if (!current) return;
     if (!current.token) {
-      handleManagerLogout("Manager session expired. Please log in again.");
+      handleManagerLogout("Manager session expired. Please log in again.", false);
       return;
     }
     let cancelled = false;
@@ -115,7 +115,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
       if (path.includes("/staff-users/session") || path.includes("/staff-users/logout")) {
         localStorage.removeItem("pos_manager_session");
         setManager(null);
-        setError("Manager session expired. Please log in again.");
+        setAuthError("Manager session expired. Please log in again.");
       }
     };
     window.addEventListener("pos-auth-expired", onExpired);
@@ -128,7 +128,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
     if (!Number.isFinite(expiresAt)) return;
     const delay = Math.max(0, expiresAt - Date.now());
     const timer = setTimeout(
-      () => handleManagerLogout("Manager session expired. Please log in again."),
+      () => handleManagerLogout("Manager session expired. Please log in again.", false),
       delay
     );
     return () => clearTimeout(timer);
@@ -155,7 +155,10 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
           })
           .catch(() => {});
       }
-      timeout = setTimeout(() => handleManagerLogout(), IDLE_MS);
+      timeout = setTimeout(
+        () => handleManagerLogout("Manager session expired due to inactivity.", false),
+        IDLE_MS
+      );
     };
     const events = ["mousedown", "keydown", "mousemove", "scroll", "touchstart"];
     events.forEach((e) => window.addEventListener(e, reset));
@@ -189,7 +192,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
         <section className="panel" style={{ maxWidth: 440, margin: "2rem auto", padding: "2rem" }}>
           <h2 style={{ marginBottom: "0.5rem" }}>Manager Login</h2>
           <p className="muted" style={{ marginBottom: "1.5rem" }}>
-            Please enter your manager name and 4-digit PIN to access management tools.
+            Please enter your manager name and 4 to 8-digit PIN to access management tools.
           </p>
           {authError && <div className="alert error" style={{ marginBottom: "1rem" }}>{authError}</div>}
           <form className="stack-form" onSubmit={handleManagerLogin}>
@@ -212,10 +215,10 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
                 data-lpignore="true"
                 className={`input pin-masked${pinError ? " pin-input-error pin-shake" : ""}`}
                 inputMode="numeric"
-                maxLength={4}
+                maxLength={8}
                 value={managerPin}
-                onChange={(e) => { setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4)); if (pinError) { setPinError(false); setAuthError(""); } }}
-                placeholder="4-digit PIN"
+                onChange={(e) => { setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 8)); if (pinError) { setPinError(false); setAuthError(""); } }}
+                placeholder="4-8 digit PIN"
                 required
               />
               <span className="field-note">Default PIN is 1234.</span>

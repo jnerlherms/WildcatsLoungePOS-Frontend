@@ -82,22 +82,30 @@ public class StaffShiftController {
 
     @PostMapping("/attendance/clock-in")
     public StaffAttendanceResponse clockIn(@RequestBody StaffAttendanceRequest request) {
-        return scheduleService.clockIn(request);
+        StaffAttendanceResponse res = scheduleService.clockIn(request);
+        SseController.broadcast("attendance-updated", res);
+        return res;
     }
 
     @PostMapping("/attendance/clock-out")
     public StaffAttendanceResponse clockOut(@RequestBody StaffAttendanceRequest request) {
-        return scheduleService.clockOut(request);
+        StaffAttendanceResponse res = scheduleService.clockOut(request);
+        SseController.broadcast("attendance-updated", res);
+        return res;
     }
 
     @PostMapping("/override/clock-in")
     public StaffAttendanceResponse overrideClockIn(@RequestBody StaffAttendanceOverrideRequest request) {
-        return scheduleService.overrideClockIn(request);
+        StaffAttendanceResponse res = scheduleService.overrideClockIn(request);
+        SseController.broadcast("attendance-updated", res);
+        return res;
     }
 
     @PostMapping("/override/clock-out")
     public StaffAttendanceResponse overrideClockOut(@RequestBody StaffAttendanceOverrideRequest request) {
-        return scheduleService.overrideClockOut(request);
+        StaffAttendanceResponse res = scheduleService.overrideClockOut(request);
+        SseController.broadcast("attendance-updated", res);
+        return res;
     }
 
     @PutMapping("/override/{id}")
@@ -105,13 +113,16 @@ public class StaffShiftController {
         @PathVariable Long id,
         @RequestBody StaffAttendanceOverrideRequest request
     ) {
-        return scheduleService.overrideUpdateAttendance(id, request);
+        StaffAttendanceResponse res = scheduleService.overrideUpdateAttendance(id, request);
+        SseController.broadcast("attendance-updated", res);
+        return res;
     }
 
     @DeleteMapping("/override/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteAttendance(@PathVariable Long id) {
         scheduleService.deleteAttendance(id);
+        SseController.broadcast("attendance-updated", id);
     }
 
     @GetMapping("/override/duty")
@@ -125,12 +136,16 @@ public class StaffShiftController {
         String staff2 = body.get("staff2") != null ? String.valueOf(body.get("staff2")) : null;
         boolean clearStaff1 = Boolean.TRUE.equals(body.get("clearStaff1"));
         boolean clearStaff2 = Boolean.TRUE.equals(body.get("clearStaff2"));
-        return scheduleService.setDutyOverride(staff1, staff2, clearStaff1, clearStaff2);
+        Map<String, String> res = scheduleService.setDutyOverride(staff1, staff2, clearStaff1, clearStaff2);
+        SseController.broadcast("attendance-updated", res);
+        return res;
     }
 
     @DeleteMapping("/override/duty")
     public Map<String, String> clearDutyOverrides() {
-        return scheduleService.clearDutyOverrides();
+        Map<String, String> res = scheduleService.clearDutyOverrides();
+        SseController.broadcast("attendance-updated", res);
+        return res;
     }
 
     @PostMapping("/mock")

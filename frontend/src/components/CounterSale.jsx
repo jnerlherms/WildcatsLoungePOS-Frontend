@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { posApi } from "../api/posApi";
+import { BACKEND_BASE, posApi } from "../api/posApi";
 import {
   formatStaffOnDuty,
   getTodayIso,
@@ -152,17 +152,25 @@ export default function CounterSale({
       }
     };
     syncCashier();
-    const timer = setInterval(syncCashier, 4000);
+    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
+    eventSource.addEventListener("attendance-updated", () => {
+      syncCashier();
+    });
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      eventSource.close();
     };
   }, []);
 
   useEffect(() => {
     if (!onRefresh) return;
-    const timer = setInterval(() => onRefresh(true), 8000);
-    return () => clearInterval(timer);
+    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
+    eventSource.addEventListener("orders-updated", () => {
+      onRefresh(true);
+    });
+    return () => {
+      eventSource.close();
+    };
   }, [onRefresh]);
 
   useEffect(() => {
@@ -568,32 +576,36 @@ export default function CounterSale({
                     </span>
                   </div>
                   <div className="cart-row-actions">
-                    <button
-                      type="button"
-                      className="qty-btn"
-                      onClick={() => changeQuantity(item.lineKey, -1)}
-                    >
-                      −
-                    </button>
-                    <span className="qty-value">{item.quantity}</span>
-                    <button
-                      type="button"
-                      className="qty-btn"
-                      onClick={() => changeQuantity(item.lineKey, 1)}
-                    >
-                      +
-                    </button>
-                    <span className="line-total">
-                      {formatMoney((item.unitPrice || item.product.price) * item.quantity)}
-                    </span>
-                    <button
-                      type="button"
-                      className="remove-btn"
-                      onClick={() => changeQuantity(item.lineKey, -item.quantity)}
-                      title="Remove item"
-                    >
-                      ×
-                    </button>
+                    <div className="cart-row-actions-left">
+                      <button
+                        type="button"
+                        className="qty-btn"
+                        onClick={() => changeQuantity(item.lineKey, -1)}
+                      >
+                        −
+                      </button>
+                      <span className="qty-value">{item.quantity}</span>
+                      <button
+                        type="button"
+                        className="qty-btn"
+                        onClick={() => changeQuantity(item.lineKey, 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <span className="line-total">
+                        {formatMoney((item.unitPrice || item.product.price) * item.quantity)}
+                      </span>
+                      <button
+                        type="button"
+                        className="remove-btn"
+                        onClick={() => changeQuantity(item.lineKey, -item.quantity)}
+                        title="Remove item"
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))

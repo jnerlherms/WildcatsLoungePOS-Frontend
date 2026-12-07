@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { posApi } from "../api/posApi";
 import FilterSelect from "./FilterSelect";
+import Toast, { ToastContainer } from "./Toast";
 
 const defaultSizeOptions = () => [
   { name: "Regular", mode: "BASE", amount: "" },
@@ -426,6 +427,8 @@ export default function ProductManager({ products, categories, onRefresh }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [editError, setEditError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const applyFieldChange = (prev, e) => {
     const { name, value, type, checked } = e.target;
@@ -585,27 +588,42 @@ export default function ProductManager({ products, categories, onRefresh }) {
     setEditError("");
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (product) => {
+    if (!product) return;
     setError("");
+    setDeleting(true);
     try {
-      await posApi.deleteProduct(id);
-      if (editingId === id) closeEdit();
+      await posApi.deleteProduct(product.id);
+      if (editingId === product.id) closeEdit();
+      setDeleteTarget(null);
       await onRefresh();
     } catch (err) {
+      setDeleteTarget(null);
       setError(err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
     <div className="manage-layout">
-      <section className="panel">
+      {error && !adding && !editingId && !deleteTarget && (
+        <ToastContainer>
+          <Toast
+            message={error}
+            type="error"
+            onClose={() => setError("")}
+          />
+        </ToastContainer>
+      )}
+      <section className="panel products-panel">
         <div className="section-heading">
-          <h2>Inventory ({products.length})</h2>
+          <h2>Products ({products.length})</h2>
           <button type="button" className="btn btn-primary" onClick={openAdd}>
             Add Product
           </button>
         </div>
-        {error && !adding && <div className="alert error">{error}</div>}
+
         <div className="table-wrap">
           <table className="data-table">
             <thead>
@@ -667,7 +685,10 @@ export default function ProductManager({ products, categories, onRefresh }) {
                         <button
                           type="button"
                           className="btn btn-danger btn-sm"
-                          onClick={() => handleDelete(product.id)}
+                          onClick={() => {
+                            setError("");
+                            setDeleteTarget(product);
+                          }}
                         >
                           Delete
                         </button>
@@ -738,6 +759,44 @@ export default function ProductManager({ products, categories, onRefresh }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (deleting) return;
+            setDeleteTarget(null);
+          }}
+        >
+          <div className="modal modal-compact" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Confirm Delete Product</h3>
+            </div>
+            <p className="muted">
+              Are you sure you want to delete{" "}
+              <strong>{deleteTarget.name}</strong>? This action cannot be undone.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => handleDelete(deleteTarget)}
+                disabled={deleting}
+              >
+                {deleting ? "Deleting..." : "Delete Product"}
+              </button>
+            </div>
           </div>
         </div>
       )}

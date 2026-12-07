@@ -50,6 +50,7 @@ public class StaffUserService {
     public void preparePinStorage() {
         jdbcTemplate.execute("ALTER TABLE staff_users MODIFY COLUMN role VARCHAR(255) NOT NULL");
         jdbcTemplate.execute("ALTER TABLE staff_users MODIFY COLUMN pin VARCHAR(255) NOT NULL");
+        jdbcTemplate.execute("UPDATE staff_users SET active = 1");
         mergeDuplicateUsers();
         migrateLegacyPins();
         addNameUniqueConstraint();
@@ -82,7 +83,7 @@ public class StaffUserService {
     public void migrateLegacyPins() {
         for (StaffUser user : staffUserRepository.findAll()) {
             String stored = user.getPin();
-            if (stored == null || isHashed(stored) || !stored.matches("\\d{4}")) {
+            if (stored == null || isHashed(stored) || !stored.matches("\\d{4,8}")) {
                 continue;
             }
             user.setPin(hashPin(stored));
@@ -120,7 +121,13 @@ public class StaffUserService {
             }
             user = createDefaultUser(name, requestedRole);
         }
-        if ("MANAGER".equals(requestedRole) && !hasRole(user, "MANAGER")) {
+        if (!user.isActive()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This user account has been deactivated.");
+        }
+        if ("ADMIN".equals(requestedRole) && !hasRole(user, "ADMIN")) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Role is not assigned to this staff.");
+        }
+        if ("MANAGER".equals(requestedRole) && !hasRole(user, "MANAGER") && !hasRole(user, "ADMIN")) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Role is not assigned to this staff.");
         }
         if (!pinMatches(pin, user)) {
@@ -131,7 +138,7 @@ public class StaffUserService {
         }
 
         LocalTime now = LocalTime.now();
-        if (!hasRole(user, "MANAGER")
+        if (!hasRole(user, "MANAGER") && !hasRole(user, "ADMIN")
             && (now.isBefore(OPENING_TIME) || !now.isBefore(CLOSING_TIME))) {
             throw new ResponseStatusException(
                 HttpStatus.FORBIDDEN,
@@ -145,7 +152,7 @@ public class StaffUserService {
     public StaffUser getOrCreateForRoster(String name) {
         String normalizedName = normalizeName(name);
         return staffUserRepository.findByNameIgnoreCase(normalizedName)
-            .orElseGet(() -> createDefaultUser(normalizedName, "STAFF"));
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Staff name '" + name + "' does not exist on the database. Please create the user first."));
     }
 
     @Transactional
@@ -167,8 +174,56 @@ public class StaffUserService {
         return staffUserRepository.save(user);
     }
 
-    private StaffUserResponse toResponse(StaffUser user) {
-        return new StaffUserResponse(user.getId(), user.getName(), user.getRole());
+    public List<StaffUserResponse> getAllUsers() {
+        return staffUserRepository.findAll().stream()
+            .map(this::toResponse)
+            .toList();
+    }
+
+    @Transactional
+    public StaffUserResponse createUser(String name, String role, String pin) {
+        String normalizedName = normalizeName(name);
+        String normalizedRole = normalizeRole(role);
+        String normalizedPin = normalizePin(pin);
+
+        if (staffUserRepository.findByNameIgnoreCase(normalizedName).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Staff user with this name already exists.");
+        }
+
+        StaffUser user = new StaffUser();
+        user.setName(normalizedName);
+        user.setRole(normalizedRole);
+        user.setPin(hashPin(normalizedPin));
+        return toResponse(staffUserRepository.save(user));
+    }
+
+    @Transactional
+    public StaffUserResponse updateUser(Long id, String name, String role, String pin) {
+        StaffUser user = staffUserRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found."));
+
+        String normalizedName = normalizeName(name);
+        String normalizedRole = normalizeRole(role);
+
+        StaffUser existing = staffUserRepository.findByNameIgnoreCase(normalizedName).orElse(null);
+        if (existing != null && !existing.getId().equals(id)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Another user with this name already exists.");
+        }
+
+        user.setName(normalizedName);
+        user.setRole(normalizedRole);
+        if (pin != null && !pin.trim().isEmpty()) {
+            user.setPin(hashPin(normalizePin(pin)));
+        }
+        return toResponse(staffUserRepository.save(user));
+    }
+
+    @Transactional
+    public StaffUserResponse toggleActive(Long id, boolean active) {
+        StaffUser user = staffUserRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found."));
+        user.setActive(active);
+        return toResponse(staffUserRepository.save(user));
     }
 
     private void ensureRole(StaffUser user, String role) {
@@ -211,15 +266,15 @@ public class StaffUserService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Role is required.");
         }
         String normalized = role.trim().toUpperCase(Locale.ROOT);
-        if (!"CASHIER".equals(normalized) && !"BARISTA".equals(normalized) && !"MANAGER".equals(normalized)) {
+        if (!"CASHIER".equals(normalized) && !"BARISTA".equals(normalized) && !"MANAGER".equals(normalized) && !"ADMIN".equals(normalized) && !"STAFF".equals(normalized)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role.");
         }
         return normalized;
     }
 
     private String normalizePin(String pin) {
-        if (pin == null || !pin.trim().matches("\\d{4}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "PIN must be 4 digits.");
+        if (pin == null || !pin.trim().matches("\\d{4,8}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "PIN must be 4 to 8 digits.");
         }
         return pin.trim();
     }
@@ -290,5 +345,9 @@ public class StaffUserService {
 
     private String encode(byte[] value) {
         return Base64.getEncoder().encodeToString(value);
+    }
+
+    private StaffUserResponse toResponse(StaffUser user) {
+        return new StaffUserResponse(user.getId(), user.getName(), user.getRole(), user.isActive());
     }
 }

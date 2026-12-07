@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { posApi } from "../api/posApi";
+import { BACKEND_BASE, posApi } from "../api/posApi";
 import {
   getScheduledStaffNames,
   isCover,
@@ -61,6 +61,7 @@ export default function AttendancePanel() {
   const [pin, setPin] = useState("");
   const [shifts, setShifts] = useState([]);
   const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [errorKey, setErrorKey] = useState(0);
   const [loadError, setLoadError] = useState("");
@@ -110,16 +111,20 @@ export default function AttendancePanel() {
       setRecords(attendanceData || []);
     } catch (err) {
       setLoadError(err.message);
+    } finally {
+      setLoading(false);
     }
   }, [today]);
 
   useEffect(() => {
     load();
-  }, [load]);
-
-  useEffect(() => {
-    const timer = setInterval(load, 4000);
-    return () => clearInterval(timer);
+    const eventSource = new EventSource(`${BACKEND_BASE}/api/stream/staff`);
+    eventSource.addEventListener("attendance-updated", () => {
+      load();
+    });
+    return () => {
+      eventSource.close();
+    };
   }, [load]);
 
   useEffect(() => {
@@ -135,6 +140,7 @@ export default function AttendancePanel() {
     () => records.filter((record) => !record.timeOut),
     [records]
   );
+  const allSlotsFilled = openRecords.length >= 2;
 
   const scheduledStaff = useMemo(
     () => getScheduledStaffNames(shifts),
@@ -253,7 +259,7 @@ export default function AttendancePanel() {
   };
 
   const handlePinChange = (e) => {
-    setPin(e.target.value.replace(/\D/g, "").slice(0, 4));
+    setPin(e.target.value.replace(/\D/g, "").slice(0, 8));
     if (pinError) {
       setPinError(false);
       setError("");
@@ -282,7 +288,7 @@ export default function AttendancePanel() {
       showError(`${staffName.trim()} is not in the staff schedule.`);
       return;
     }
-    if (!/^\d{4}$/.test(pin)) {
+    if (!/^\d{4,8}$/.test(pin)) {
       triggerPinError("");
       return;
     }
@@ -312,7 +318,7 @@ export default function AttendancePanel() {
       showError("Select a staff member who is currently timed in.");
       return;
     }
-    if (!/^\d{4}$/.test(pin)) {
+    if (!/^\d{4,8}$/.test(pin)) {
       triggerPinError("");
       return;
     }
@@ -374,18 +380,30 @@ export default function AttendancePanel() {
           type="button"
           className="btn btn-primary"
           onClick={() => openModal()}
+          disabled={loading || allSlotsFilled}
+          title={allSlotsFilled ? "All staff slots are currently filled" : loading ? "Loading attendance..." : undefined}
         >
           Time In
         </button>
         <span className="muted">
-          {openRecords.length === 0
-            ? "No staff timed in yet."
-            : `${openRecords.length} staff currently timed in.`}
+          {loading
+            ? "Loading attendance records..."
+            : allSlotsFilled
+              ? "All staff slots are currently filled."
+              : openRecords.length === 0
+                ? "No staff timed in yet."
+                : `${openRecords.length} staff currently timed in.`}
         </span>
       </div>
 
-      <div className="attendance-overview">
-        {overview.length === 0 ? (
+      <div className=" attendance-overview">
+        {loading ? (
+          <div className="attendance-overview" style={{ width: "100%" }}>
+            {[1, 2].map((i) => (
+              <div key={i} className="attendance-overview-card skeleton-block" style={{ minHeight: "95px" }} />
+            ))}
+          </div>
+        ) : overview.length === 0 ? (
           <div className="muted" style={{ padding: "0.5rem 0" }}>
             Time in a scheduled staff member to start the day.
           </div>
@@ -451,8 +469,8 @@ export default function AttendancePanel() {
                   data-lpignore="true"
                   className={`input pin-masked${pinError ? " pin-input-error pin-shake" : ""}`}
                   inputMode="numeric"
-                  maxLength={4}
-                  placeholder="4-digit PIN"
+                  maxLength={8}
+                  placeholder="4-8 digit PIN"
                   value={pin}
                   onChange={handlePinChange}
                 />

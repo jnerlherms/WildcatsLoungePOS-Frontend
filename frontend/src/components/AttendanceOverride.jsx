@@ -276,7 +276,7 @@ export default function AttendanceOverride() {
 
   return (
     <div className="manage-layout">
-      <section className="panel">
+      <section className="panel attendance-override-panel">
         <div className="section-heading">
           <div>
             <h2>Override Staff/s on Duty</h2>
@@ -383,7 +383,7 @@ export default function AttendanceOverride() {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel attendance-override-panel">
         <div className="section-heading">
           <div>
             <h2>Override Time In / Time Out</h2>
@@ -440,7 +440,7 @@ export default function AttendanceOverride() {
         </form>
       </section>
 
-      <section className="panel">
+      <section className="panel attendance-records-panel">
         <div className="section-heading">
           <div>
             <h2>Attendance Records ({records.length})</h2>

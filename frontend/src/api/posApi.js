@@ -48,10 +48,19 @@ async function request(path, options = {}) {
     headers.Authorization = `Bearer ${authToken}`;
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (err) {
+    const msg = String(err?.message || "");
+    if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(msg)) {
+      throw new Error("Cannot connect to server. Please check your network connection.");
+    }
+    throw err;
+  }
 
   if (response.status === 401 && authToken && !isAuthPath(path)) {
     // Only dispatch auth-expired if this request used the staff session token
@@ -253,6 +262,26 @@ export const posApi = {
   clearDutyOverrides: () =>
     request("/shifts/override/duty", {
       method: "DELETE",
+    }),
+  getStaffUsers: () => request("/staff-users"),
+  createStaffUser: (payload) =>
+    request("/staff-users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateStaffUser: (id, payload) =>
+    request(`/staff-users/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteStaffUser: (id) =>
+    request(`/staff-users/${id}`, {
+      method: "DELETE",
+    }),
+  toggleStaffUserActive: (id, active) =>
+    request(`/staff-users/${id}/active`, {
+      method: "PATCH",
+      body: JSON.stringify({ active }),
     }),
   loginStaffUser: (payload) =>
     request("/staff-users/login", {
