@@ -89,7 +89,7 @@ export default function ManagerDashboard({ products, categories, onRefresh }) {
           className={`pill ${tab === "schedule" ? "active" : ""}`}
           onClick={() => setTab("schedule")}
         >
-          Staff Schedule
+          Manage Schedule
         </button>
         <button
           type="button"

@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { posApi } from "../api/posApi";
 import FilterSelect from "./FilterSelect";
+import Toast, { ToastContainer } from "./Toast";
 
 const getTodayIso = () => {
   const now = new Date();
@@ -360,6 +361,7 @@ export default function StaffSchedule({ canEdit = false }) {
   const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [toast, setToast] = useState(null);
   const [saving, setSaving] = useState(false);
   const [showAddShift, setShowAddShift] = useState(false);
   const [editingShiftId, setEditingShiftId] = useState(null);
@@ -517,15 +519,25 @@ export default function StaffSchedule({ canEdit = false }) {
     try {
       if (editingShiftId) {
         await posApi.updateShift(editingShiftId, payload);
+        setToast({ type: "success", message: "Shift updated successfully." });
       } else {
         await posApi.createShift(payload);
+        setToast({ type: "success", message: "Shift added successfully." });
       }
       setStaffName("");
       setShowAddShift(false);
       setEditingShiftId(null);
       await loadShifts();
     } catch (err) {
-      setError(err.message);
+      const message = String(err?.message || "Failed to save shift.");
+      if (/staff name .*does not exist/i.test(message) || /not in the staff .*database|not in the staff schedule/i.test(message)) {
+        setToast({
+          type: "error",
+          message: `Staff "${payload.staffName}" is not in the database. Please create the user first.`,
+        });
+      } else {
+        setError(message);
+      }
     } finally {
       setSaving(false);
     }
@@ -538,8 +550,17 @@ export default function StaffSchedule({ canEdit = false }) {
         width: `calc(${gridWidth + controlsGap}px + 2.6rem + 2px)`,
       }}
     >
+      <ToastContainer>
+        {toast && (
+          <Toast
+            type={toast.type}
+            message={toast.message}
+            onClose={() => setToast(null)}
+          />
+        )}
+      </ToastContainer>
       <div className="section-heading">
-        <h2>Staff Schedule</h2>
+        <h2>Manage Schedule</h2>
         {canEdit && (
           <span className="muted">
             Assign staff shifts for each date and time.
