@@ -34,19 +34,13 @@ function UserTableSection({
         </h3>
       </div>
       <div className="table-wrap">
-        <table className="data-table" style={{ tableLayout: "fixed" }}>
-          <colgroup>
-            <col style={{ width: "10%" }} />
-            <col style={{ width: "35%" }} />
-            <col style={{ width: "20%" }} />
-            <col style={{ width: "35%" }} />
-          </colgroup>
+        <table className="data-table">
           <thead>
             <tr>
-              <th>ID</th>
+              <th style={{ width: "70px" }}>ID</th>
               <th>Name</th>
               <th>Role</th>
-              <th>Actions</th>
+              <th style={{ width: "230px" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
