@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { posApi } from "../api/posApi";
+import Toast, { ToastContainer } from "./Toast";
 
 export default function SettingsPanel({ staffSession, onLogout }) {
   const [oldPin, setOldPin] = useState("");
@@ -7,6 +8,7 @@ export default function SettingsPanel({ staffSession, onLogout }) {
   const [confirmPin, setConfirmPin] = useState("");
   const [pinLoading, setPinLoading] = useState(false);
   const [pinMessage, setPinMessage] = useState({ type: "", text: "" });
+  const [toast, setToast] = useState(null);
 
   const [soundEnabled, setSoundEnabled] = useState(() => {
     return localStorage.getItem("pos_sound_enabled") !== "false";
@@ -20,15 +22,21 @@ export default function SettingsPanel({ staffSession, onLogout }) {
     e.preventDefault();
     setPinMessage({ type: "", text: "" });
     if (!oldPin || !newPin || !confirmPin) {
-      setPinMessage({ type: "error", text: "All PIN fields are required." });
+      const text = "All PIN fields are required.";
+      setPinMessage({ type: "error", text });
+      setToast({ type: "error", message: text });
       return;
     }
     if (newPin !== confirmPin) {
-      setPinMessage({ type: "error", text: "New PIN and confirmation do not match." });
+      const text = "New PIN and confirmation do not match.";
+      setPinMessage({ type: "error", text });
+      setToast({ type: "error", message: text });
       return;
     }
     if (!/^\d{4,8}$/.test(newPin)) {
-      setPinMessage({ type: "error", text: "New PIN must be 4 to 8 digits." });
+      const text = "New PIN must be 4 to 8 digits.";
+      setPinMessage({ type: "error", text });
+      setToast({ type: "error", message: text });
       return;
     }
 
@@ -36,11 +44,14 @@ export default function SettingsPanel({ staffSession, onLogout }) {
     try {
       await posApi.changePin(oldPin, newPin);
       setPinMessage({ type: "success", text: "PIN successfully updated!" });
+      setToast({ type: "success", message: "PIN successfully updated!" });
       setOldPin("");
       setNewPin("");
       setConfirmPin("");
     } catch (err) {
-      setPinMessage({ type: "error", text: err.message || "Failed to update PIN." });
+      const text = err.message || "Failed to update PIN.";
+      setPinMessage({ type: "error", text });
+      setToast({ type: "error", message: text });
     } finally {
       setPinLoading(false);
     }
@@ -56,6 +67,15 @@ export default function SettingsPanel({ staffSession, onLogout }) {
 
   return (
     <div className="barista-wrap" style={{ maxWidth: "800px", margin: "0 auto" }}>
+      <ToastContainer>
+        {toast && (
+          <Toast
+            type={toast.type}
+            message={toast.message}
+            onClose={() => setToast(null)}
+          />
+        )}
+      </ToastContainer>
       <div className="section-heading">
         <h2>Settings</h2>
         <span className="muted">Manage your security PIN, notification preferences, and session info.</span>

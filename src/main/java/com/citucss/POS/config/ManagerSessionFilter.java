@@ -123,7 +123,8 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
             return false;
         }
         return !isPublicAuthEndpoint(path)
-            && !path.equals("/api/staff-users/staff-logout");
+            && !path.equals("/api/staff-users/staff-logout")
+            && !path.equals("/api/staff-users/change-pin");
     }
 
     private boolean hasRole(String roles, String targetRole) {
