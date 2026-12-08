@@ -17,10 +17,15 @@ import com.citucss.POS.repository.ProductRepository;
 import com.citucss.POS.repository.StaffShiftRepository;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -69,6 +74,10 @@ public class OrderService {
     private final StaffShiftRepository staffShiftRepository;
     private final QrAccessService qrAccessService;
     private final Path receiptsDir;
+    private final String supabaseUrl;
+    private final String supabaseServiceKey;
+    private final String supabaseStorageBucket;
+    private final HttpClient httpClient;
     private final long unpaidTimeoutMinutes;
     private final int maxActiveOrdersPerClient;
     private final int maxActiveOrdersPerName;
@@ -80,6 +89,9 @@ public class OrderService {
         StaffShiftRepository staffShiftRepository,
         QrAccessService qrAccessService,
         @Value("${app.upload.dir:uploads}") String uploadDir,
+        @Value("${app.supabase.url:}") String supabaseUrl,
+        @Value("${app.supabase.service-key:}") String supabaseServiceKey,
+        @Value("${app.supabase.storage-bucket:receipts}") String supabaseStorageBucket,
         @Value("${app.orders.unpaid-timeout-minutes:5}") long unpaidTimeoutMinutes,
         @Value("${app.orders.max-active-per-client:2}") int maxActiveOrdersPerClient,
         @Value("${app.orders.max-active-per-name:3}") int maxActiveOrdersPerName,
@@ -90,6 +102,10 @@ public class OrderService {
         this.staffShiftRepository = staffShiftRepository;
         this.qrAccessService = qrAccessService;
         this.receiptsDir = Paths.get(uploadDir).toAbsolutePath().normalize().resolve("receipts");
+        this.supabaseUrl = trimTrailingSlash(supabaseUrl);
+        this.supabaseServiceKey = supabaseServiceKey == null ? "" : supabaseServiceKey.trim();
+        this.supabaseStorageBucket = supabaseStorageBucket == null ? "receipts" : supabaseStorageBucket.trim();
+        this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         this.unpaidTimeoutMinutes = unpaidTimeoutMinutes;
         this.maxActiveOrdersPerClient = maxActiveOrdersPerClient;
         this.maxActiveOrdersPerName = maxActiveOrdersPerName;
@@ -523,6 +539,11 @@ public class OrderService {
         }
         String extension = extractSafeImageExtension(receipt);
         String filename = prefix + "-" + UUID.randomUUID() + "." + extension;
+
+        if (isSupabaseStorageConfigured()) {
+            return uploadReceiptToSupabase(receipt, filename);
+        }
+
         try {
             Files.createDirectories(receiptsDir);
             Path target = receiptsDir.resolve(filename).normalize();
@@ -534,6 +555,69 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to save receipt image.");
         }
         return "/uploads/receipts/" + filename;
+    }
+
+    private boolean isSupabaseStorageConfigured() {
+        return supabaseUrl != null && !supabaseUrl.isBlank()
+            && supabaseServiceKey != null && !supabaseServiceKey.isBlank()
+            && supabaseStorageBucket != null && !supabaseStorageBucket.isBlank();
+    }
+
+    private String uploadReceiptToSupabase(MultipartFile receipt, String filename) {
+        try {
+            String objectPath = "receipts/" + filename;
+            String encodedObjectPath = encodeStorageObjectPath(objectPath);
+            URI uri = URI.create(supabaseUrl + "/storage/v1/object/" + supabaseStorageBucket + "/" + encodedObjectPath);
+
+            String contentType = receipt.getContentType();
+            if (contentType == null || contentType.isBlank()) {
+                contentType = "application/octet-stream";
+            }
+
+            HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(30))
+                .header("Authorization", "Bearer " + supabaseServiceKey)
+                .header("apikey", supabaseServiceKey)
+                .header("Content-Type", contentType)
+                .header("x-upsert", "false")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(receipt.getBytes()))
+                .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return supabaseUrl + "/storage/v1/object/public/" + supabaseStorageBucket + "/" + encodedObjectPath;
+            }
+            throw new ResponseStatusException(
+                HttpStatus.BAD_GATEWAY,
+                "Failed to upload receipt image to storage (HTTP " + response.statusCode() + ")."
+            );
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to upload receipt image to storage.");
+        }
+    }
+
+    private String encodeStorageObjectPath(String objectPath) {
+        StringBuilder encoded = new StringBuilder();
+        for (String part : objectPath.split("/")) {
+            if (encoded.length() > 0) {
+                encoded.append('/');
+            }
+            encoded.append(java.net.URLEncoder.encode(part, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20"));
+        }
+        return encoded.toString();
+    }
+
+    private static String trimTrailingSlash(String value) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.trim();
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        return trimmed;
     }
 
     @Transactional

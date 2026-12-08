@@ -341,7 +341,11 @@ export default function OrderHistory({ onRefresh, refreshToken = 0, todayOnly = 
               </button>
             </div>
             <img
-              src={`${BACKEND_BASE}${receiptModalOrder.receiptImageUrl}`}
+              src={
+                /^https?:\/\//i.test(receiptModalOrder.receiptImageUrl || "")
+                  ? receiptModalOrder.receiptImageUrl
+                  : `${BACKEND_BASE}${receiptModalOrder.receiptImageUrl}`
+              }
               alt="Uploaded online payment receipt"
               className="receipt-modal-img"
             />
