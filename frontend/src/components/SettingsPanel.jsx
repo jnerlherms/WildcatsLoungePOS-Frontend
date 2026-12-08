@@ -7,7 +7,6 @@ export default function SettingsPanel({ staffSession, onLogout }) {
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [pinLoading, setPinLoading] = useState(false);
-  const [pinMessage, setPinMessage] = useState({ type: "", text: "" });
   const [toast, setToast] = useState(null);
 
   const [soundEnabled, setSoundEnabled] = useState(() => {
@@ -16,42 +15,31 @@ export default function SettingsPanel({ staffSession, onLogout }) {
   const [compactView, setCompactView] = useState(() => {
     return localStorage.getItem("pos_compact_view") === "true";
   });
-  const [settingsSaved, setSettingsSaved] = useState(false);
 
   const handlePinChange = async (e) => {
     e.preventDefault();
-    setPinMessage({ type: "", text: "" });
     if (!oldPin || !newPin || !confirmPin) {
-      const text = "All PIN fields are required.";
-      setPinMessage({ type: "error", text });
-      setToast({ type: "error", message: text });
+      setToast({ type: "error", message: "All PIN fields are required." });
       return;
     }
     if (newPin !== confirmPin) {
-      const text = "New PIN and confirmation do not match.";
-      setPinMessage({ type: "error", text });
-      setToast({ type: "error", message: text });
+      setToast({ type: "error", message: "New PIN and confirmation do not match." });
       return;
     }
     if (!/^\d{4,8}$/.test(newPin)) {
-      const text = "New PIN must be 4 to 8 digits.";
-      setPinMessage({ type: "error", text });
-      setToast({ type: "error", message: text });
+      setToast({ type: "error", message: "New PIN must be 4 to 8 digits." });
       return;
     }
 
     setPinLoading(true);
     try {
       await posApi.changePin(oldPin, newPin);
-      setPinMessage({ type: "success", text: "PIN successfully updated!" });
       setToast({ type: "success", message: "PIN successfully updated!" });
       setOldPin("");
       setNewPin("");
       setConfirmPin("");
     } catch (err) {
-      const text = err.message || "Failed to update PIN.";
-      setPinMessage({ type: "error", text });
-      setToast({ type: "error", message: text });
+      setToast({ type: "error", message: err.message || "Failed to update PIN." });
     } finally {
       setPinLoading(false);
     }
@@ -61,8 +49,7 @@ export default function SettingsPanel({ staffSession, onLogout }) {
     e.preventDefault();
     localStorage.setItem("pos_sound_enabled", String(soundEnabled));
     localStorage.setItem("pos_compact_view", String(compactView));
-    setSettingsSaved(true);
-    setTimeout(() => setSettingsSaved(false), 3000);
+    setToast({ type: "success", message: "Preferences saved successfully!" });
   };
 
   return (
@@ -88,22 +75,27 @@ export default function SettingsPanel({ staffSession, onLogout }) {
           Update your 4 to 8 digit staff login PIN used for terminal and order authorization.
         </p>
 
-        {pinMessage.text && (
-          <div className={`alert ${pinMessage.type === "success" ? "success" : "error"}`} role="alert">
-            {pinMessage.text}
-          </div>
-        )}
 
-        <form onSubmit={handlePinChange} className="stack-form">
+
+        <form onSubmit={handlePinChange} className="stack-form" autoComplete="off">
           <div className="field">
             <span>Current PIN</span>
             <input
-              type="password"
-              className="input"
+              type="text"
+              className="input pin-masked"
+              inputMode="numeric"
               maxLength={8}
               value={oldPin}
-              onChange={(e) => setOldPin(e.target.value)}
+              onChange={(e) => setOldPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
               placeholder="Enter current PIN"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-form-type="other"
+              name="pos-current-pin"
               required
             />
           </div>
@@ -111,12 +103,21 @@ export default function SettingsPanel({ staffSession, onLogout }) {
           <div className="field">
             <span>New PIN (4–8 digits)</span>
             <input
-              type="password"
-              className="input"
+              type="text"
+              className="input pin-masked"
+              inputMode="numeric"
               maxLength={8}
               value={newPin}
-              onChange={(e) => setNewPin(e.target.value)}
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
               placeholder="Enter new PIN"
+              autoComplete="new-password"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-form-type="other"
+              name="pos-new-pin"
               required
             />
           </div>
@@ -124,12 +125,21 @@ export default function SettingsPanel({ staffSession, onLogout }) {
           <div className="field">
             <span>Confirm New PIN</span>
             <input
-              type="password"
-              className="input"
+              type="text"
+              className="input pin-masked"
+              inputMode="numeric"
               maxLength={8}
               value={confirmPin}
-              onChange={(e) => setConfirmPin(e.target.value)}
+              onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
               placeholder="Confirm new PIN"
+              autoComplete="new-password"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-form-type="other"
+              name="pos-confirm-new-pin"
               required
             />
           </div>
@@ -149,11 +159,7 @@ export default function SettingsPanel({ staffSession, onLogout }) {
           Customize audio alerts and interface display options for this device.
         </p>
 
-        {settingsSaved && (
-          <div className="alert success" role="alert">
-            Preferences saved successfully!
-          </div>
-        )}
+
 
         <form onSubmit={handleSavePreferences} className="stack-form">
           <label style={{ display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", marginBottom: "0.75rem" }}>
