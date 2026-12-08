@@ -597,7 +597,7 @@ export default function StaffSchedule({ canEdit = false }) {
             Add Shift
           </button>
           <span className="muted">
-            Mon–Fri, 8am–7pm with 12pm–1pm lunch. Mock replaces current shifts.
+            Manage shifts across the week.
           </span>
         </div>
       )}

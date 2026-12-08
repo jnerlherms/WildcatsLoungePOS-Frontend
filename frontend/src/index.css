@@ -1169,10 +1169,10 @@ textarea.input {
 }
 
 .schedule-panel-filtered {
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
-  margin-left: auto;
-  margin-right: auto;
+  margin-left: 0;
+  margin-right: 0;
 }
 
 .schedule-panel-filtered .section-heading,
@@ -1220,8 +1220,7 @@ textarea.input {
   display: flex;
   flex: 1;
   margin-bottom: 0;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: visible;
 }
 
 .schedule-preview .schedule-grid-table {
@@ -2147,7 +2146,10 @@ textarea.input {
 
 @media (max-width: 760px) {
   .add-shift-modal-body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(220px, 1fr) minmax(280px, 1.4fr);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 0.5rem;
   }
 }
 
