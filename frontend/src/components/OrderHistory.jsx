@@ -60,15 +60,28 @@ export default function OrderHistory({ onRefresh, refreshToken = 0, todayOnly = 
     setLoading(true);
     try {
       if (todayOnly) {
-        const data = await posApi.getOrders();
+        // Use paged fetches so "All Orders" isn't capped by the backend's default page size.
+        const pageSize = 100;
+        let currentPage = 0;
+        let total = Infinity;
+        const all = [];
+
+        while (currentPage * pageSize < total) {
+          const data = await posApi.getOrdersPage(currentPage, pageSize);
+          const items = Array.isArray(data?.items) ? data.items : [];
+          total = Number.isFinite(Number(data?.totalItems)) ? Number(data.totalItems) : items.length;
+          all.push(...items);
+          if (items.length === 0) break;
+          currentPage += 1;
+        }
+
         const todayLabel = new Date().toDateString();
-        const allOrders = (data || []).filter(
-          (order) =>
-            order.createdAt && new Date(order.createdAt).toDateString() === todayLabel
+        const todaysOrders = all.filter(
+          (order) => order.createdAt && new Date(order.createdAt).toDateString() === todayLabel
         );
-        allOrders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-        setOrders(allOrders);
-        setTotalItems(allOrders.length);
+        todaysOrders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        setOrders(todaysOrders);
+        setTotalItems(todaysOrders.length);
       } else {
         const data = await posApi.getOrdersPage(page, visibleCount);
         setOrders(data?.items || []);
@@ -77,6 +90,8 @@ export default function OrderHistory({ onRefresh, refreshToken = 0, todayOnly = 
       setError("");
     } catch (err) {
       setError(err.message);
+      setOrders([]);
+      setTotalItems(0);
     } finally {
       setLoading(false);
     }
@@ -146,24 +161,26 @@ export default function OrderHistory({ onRefresh, refreshToken = 0, todayOnly = 
   return (
     <section className="panel">
       <div className="section-heading">
-        <h2>All Orders ({totalItems})</h2>
-        <div className="form-actions">
-          <label className="field orders-limit">
-            <span>Show</span>
-            <select
-              className="input"
-              value={visibleCount}
-              onChange={(e) => { setPage(0); setVisibleCount(Number(e.target.value)); }}
-            >
-              {[10, 25, 50, 100].map((count) => (
-                <option key={count} value={count}>{count}</option>
-              ))}
-            </select>
-          </label>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0 || loading}>Prev</button>
-          <span className="muted">Page {page + 1} / {totalPages}</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={page >= totalPages - 1 || loading}>Next</button>
-        </div>
+        <h2>{todayOnly ? "Today's Orders" : "All Orders"} ({totalItems})</h2>
+        {!todayOnly && (
+          <div className="form-actions">
+            <label className="field orders-limit">
+              <span>Show</span>
+              <select
+                className="input"
+                value={visibleCount}
+                onChange={(e) => { setPage(0); setVisibleCount(Number(e.target.value)); }}
+              >
+                {[10, 25, 50, 100].map((count) => (
+                  <option key={count} value={count}>{count}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0 || loading}>Prev</button>
+            <span className="muted">Page {page + 1} / {totalPages}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={page >= totalPages - 1 || loading}>Next</button>
+          </div>
+        )}
       </div>
       {error && <div className="alert error">{error}</div>}
       <div className="table-wrap">

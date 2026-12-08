@@ -167,7 +167,7 @@ public class StaffUserService {
         StaffUser user = staffUserRepository.findByNameIgnoreCase(normalizedName)
             .orElseGet(() -> createDefaultUser(normalizedName, "STAFF"));
         if (!pinMatches(normalizedPin, user)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid PIN.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid PIN.");
         }
     }
 
@@ -210,7 +210,7 @@ public class StaffUserService {
         StaffUser user = staffUserRepository.findByNameIgnoreCase(name.trim())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Staff user not found."));
         if (!pinMatches(normalizePin(oldPin), user)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Current PIN is incorrect.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current PIN is incorrect.");
         }
         String normalizedNew = normalizePin(newPin);
         if (normalizedNew == null || !normalizedNew.matches("\\d{4,8}")) {

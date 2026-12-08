@@ -1066,6 +1066,20 @@ textarea.input {
   flex-wrap: wrap;
 }
 
+.data-table td.actions-cell {
+  padding: 0.6rem 0.75rem;
+}
+
+.data-table .actions-cell-inner {
+  gap: 0.6rem;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.data-table .actions-cell-inner .btn {
+  white-space: nowrap;
+}
+
 .data-table .center-actions {
   text-align: center;
 }
