@@ -122,6 +122,9 @@ public class ManagerSessionFilter extends OncePerRequestFilter {
         if (!path.startsWith("/api/staff-users/")) {
             return false;
         }
+        if (path.matches("^/api/staff-users/\\d+/active$")) {
+            return true;
+        }
         return !isPublicAuthEndpoint(path)
             && !path.equals("/api/staff-users/staff-logout")
             && !path.equals("/api/staff-users/change-pin");
