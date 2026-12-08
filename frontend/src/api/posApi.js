@@ -18,12 +18,19 @@ function isAuthPath(path) {
     || path.includes("/staff-users/staff-session");
 }
 
+function isCustomerMenuPage() {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.toLowerCase().startsWith("/menu");
+}
+
 async function request(path, options = {}) {
   const isFormData = options.body instanceof FormData;
   const headers = isFormData
     ? { ...options.headers }
     : { "Content-Type": "application/json", ...options.headers };
-  const authToken = readSessionToken();
+  // The public QR menu can run on a device/browser that still has a stale staff token.
+  // Never attach staff auth to menu requests, or a restarted backend will reject them as expired.
+  const authToken = isCustomerMenuPage() ? "" : readSessionToken();
 
   if (authToken && !headers.Authorization) {
     headers.Authorization = `Bearer ${authToken}`;

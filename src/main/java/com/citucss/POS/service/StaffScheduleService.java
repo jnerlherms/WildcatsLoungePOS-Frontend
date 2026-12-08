@@ -13,12 +13,14 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +43,9 @@ public class StaffScheduleService {
     private final Map<String, String> dutyOverrides = new ConcurrentHashMap<>();
     private volatile LocalDate dutyOverrideDate = null;
 
+    @Value("${app.timezone:Asia/Manila}")
+    private String appTimezone;
+
     public StaffScheduleService(
         StaffShiftRepository shiftRepository,
         StaffAttendanceRepository attendanceRepository,
@@ -52,7 +57,7 @@ public class StaffScheduleService {
     }
 
     public List<StaffShiftResponse> getShifts(LocalDate date) {
-        LocalDate targetDate = date != null ? date : LocalDate.now();
+        LocalDate targetDate = date != null ? date : businessToday();
         return shiftRepository.findByShiftDateOrderByStartTimeAsc(targetDate)
             .stream()
             .map(this::toResponse)
@@ -141,7 +146,7 @@ public class StaffScheduleService {
                     open.getTimeIn().isBefore(item.getEndTime())
                 );
             if (!hasRemainingShift) {
-                LocalTime timeOut = LocalTime.now();
+                LocalTime timeOut = nowToSecond();
                 if (timeOut.isBefore(open.getTimeIn())) {
                     timeOut = open.getTimeIn();
                 }
@@ -157,8 +162,20 @@ public class StaffScheduleService {
         return left != null && right != null && left.trim().equalsIgnoreCase(right.trim());
     }
 
-    private static LocalTime nowToSecond() {
-        return LocalTime.now().withNano(0);
+    private ZoneId zoneId() {
+        try {
+            return ZoneId.of(appTimezone);
+        } catch (Exception ex) {
+            return ZoneId.of("Asia/Manila");
+        }
+    }
+
+    private LocalDate businessToday() {
+        return LocalDate.now(zoneId());
+    }
+
+    private LocalTime nowToSecond() {
+        return LocalTime.now(zoneId()).withNano(0);
     }
 
     @Transactional
@@ -166,7 +183,7 @@ public class StaffScheduleService {
         shiftRepository.deleteAll();
         shiftRepository.flush();
 
-        LocalDate monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate monday = businessToday().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         String[] firstStaff = { "Anna", "Rob", "Mia", "Ben", "Anna" };
         String[] secondStaff = { "Rob", "Mia", "Ben", "Anna", "Rob" };
 
@@ -182,8 +199,8 @@ public class StaffScheduleService {
     }
 
     public Map<String, String> getActiveStaff() {
-        LocalDate today = LocalDate.now();
-        LocalTime now = LocalTime.now();
+        LocalDate today = businessToday();
+        LocalTime now = nowToSecond();
         autoClockOutAfterSevenPm(today, now);
         List<StaffAttendance> openRecords = attendanceRepository
             .findByAttendanceDateAndTimeOutIsNullOrderByTimeInAsc(today)
@@ -238,7 +255,7 @@ public class StaffScheduleService {
     }
 
     public Map<String, String> getDutyOverrides() {
-        if (!LocalDate.now().equals(dutyOverrideDate)) {
+        if (!businessToday().equals(dutyOverrideDate)) {
             return Map.of();
         }
         return new LinkedHashMap<>(dutyOverrides);
@@ -251,7 +268,7 @@ public class StaffScheduleService {
         boolean clearStaff1,
         boolean clearStaff2
     ) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = businessToday();
         LocalTime now = nowToSecond();
         if (!today.equals(dutyOverrideDate)) {
             dutyOverrides.clear();
@@ -350,8 +367,8 @@ public class StaffScheduleService {
     }
 
     public List<StaffAttendanceResponse> getAttendance(LocalDate date) {
-        LocalDate targetDate = date != null ? date : LocalDate.now();
-        autoClockOutAfterSevenPm(targetDate, LocalTime.now());
+        LocalDate targetDate = date != null ? date : businessToday();
+        autoClockOutAfterSevenPm(targetDate, nowToSecond());
         return attendanceRepository.findByAttendanceDateOrderByTimeInAsc(targetDate)
             .stream()
             .map(this::toAttendanceResponse)
@@ -359,14 +376,14 @@ public class StaffScheduleService {
     }
 
     public List<StaffAttendanceResponse> getAttendanceHistory(LocalDate startDate, LocalDate endDate) {
-        LocalDate end = endDate != null ? endDate : LocalDate.now();
+        LocalDate end = endDate != null ? endDate : businessToday();
         LocalDate start = startDate != null ? startDate : end.minusDays(6);
         if (start.isAfter(end)) {
             LocalDate swapped = start;
             start = end;
             end = swapped;
         }
-        autoClockOutAfterSevenPm(end, LocalTime.now());
+        autoClockOutAfterSevenPm(end, nowToSecond());
         return attendanceRepository
             .findByAttendanceDateBetweenOrderByAttendanceDateDescTimeInDesc(start, end)
             .stream()
@@ -378,7 +395,7 @@ public class StaffScheduleService {
     public synchronized StaffAttendanceResponse clockIn(StaffAttendanceRequest request) {
         validateAttendanceRequest(request);
         String staffName = request.getStaffName().trim();
-        LocalDate today = LocalDate.now();
+        LocalDate today = businessToday();
         LocalTime now = nowToSecond();
         autoClockOutAfterSevenPm(today, now);
         validateRosterStaff(staffName);
@@ -410,7 +427,7 @@ public class StaffScheduleService {
     @Transactional
     public StaffAttendanceResponse clockOut(StaffAttendanceRequest request) {
         validateAttendanceRequest(request);
-        LocalDate today = LocalDate.now();
+        LocalDate today = businessToday();
         LocalTime now = nowToSecond();
         String requestedName = request.getStaffName().trim();
 
@@ -466,7 +483,7 @@ public class StaffScheduleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Staff name is required.");
         }
         String staffName = request.getStaffName().trim();
-        LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
+        LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : businessToday();
         LocalTime timeIn = request.getTimeIn() != null ? request.getTimeIn() : nowToSecond();
         LocalTime timeOut = request.getTimeOut();
         if (timeOut != null && timeOut.isBefore(timeIn)) {
@@ -509,7 +526,7 @@ public class StaffScheduleService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Staff member is already timed out.");
             }
         } else {
-            LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
+            LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : businessToday();
             String staffName = request.getStaffName() != null ? request.getStaffName().trim() : "";
             if (!staffName.isEmpty()) {
                 open = findOpenByName(date, staffName);
@@ -568,7 +585,7 @@ public class StaffScheduleService {
 
     private void autoClockOutAfterSevenPm(LocalDate date, LocalTime now) {
         LocalTime autoOut = LocalTime.of(19, 0);
-        if (date == null || !date.equals(LocalDate.now()) || now.isBefore(autoOut)) {
+        if (date == null || !date.equals(businessToday()) || now.isBefore(autoOut)) {
             return;
         }
         boolean hasOverrides = date.equals(dutyOverrideDate);
