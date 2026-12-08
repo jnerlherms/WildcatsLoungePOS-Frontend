@@ -83,6 +83,25 @@ public class OrderService {
     private final int maxActiveOrdersPerName;
     private final long orderCooldownSeconds;
 
+    @Value("${app.timezone:Asia/Manila}")
+    private String appTimezone;
+
+    private java.time.ZoneId zoneId() {
+        try {
+            return java.time.ZoneId.of(appTimezone);
+        } catch (Exception ex) {
+            return java.time.ZoneId.of("Asia/Manila");
+        }
+    }
+
+    private LocalDate businessToday() {
+        return LocalDate.now(zoneId());
+    }
+
+    private LocalDateTime businessNow() {
+        return LocalDateTime.now(zoneId());
+    }
+
     public OrderService(
         OrderRepository orderRepository,
         ProductRepository productRepository,
@@ -129,7 +148,7 @@ public class OrderService {
     }
 
     public OrderDashboardResponse getDashboard(LocalDate date) {
-        LocalDate targetDate = date != null ? date : LocalDate.now();
+        LocalDate targetDate = date != null ? date : businessToday();
         LocalDateTime start = targetDate.atStartOfDay();
         LocalDateTime end = targetDate.plusDays(1).atStartOfDay().minusNanos(1);
         List<String> collectedStatuses = List.of("PAID", "READY", "COMPLETED");
@@ -179,7 +198,7 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order type must be DINE_IN or TAKE_OUT.");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = businessNow();
         if (orderRepository.existsByClientIdAndCreatedAtAfter(
             clientId,
             now.minusSeconds(orderCooldownSeconds)
@@ -245,7 +264,7 @@ public class OrderService {
 
     @Transactional
     public List<OrderResponse> createCounterSale(CounterSaleRequest request, MultipartFile receipt) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = businessNow();
         boolean lunchBreak = lunchHoldUntil(now) != null;
         String staff1 = request.getStaff1() == null
             ? ""
@@ -516,7 +535,7 @@ public class OrderService {
         order.setPaymentMethod("CASH");
         order.setAmountPaid(amountPaid);
         order.setChangeAmount(amountPaid.subtract(order.getTotalAmount()));
-        LocalDateTime paidAt = LocalDateTime.now();
+        LocalDateTime paidAt = businessNow();
         boolean requiresBarista = orderRequiresBarista(order);
         order.setStatus(requiresBarista ? "PAID" : "COMPLETED");
         order.setPaidAt(paidAt);
@@ -634,7 +653,7 @@ public class OrderService {
         order.setReceiptImageUrl(receiptUrl);
         order.setAmountPaid(paid);
         order.setChangeAmount(paid.subtract(order.getTotalAmount()));
-        LocalDateTime paidAt = LocalDateTime.now();
+        LocalDateTime paidAt = businessNow();
         boolean requiresBarista = orderRequiresBarista(order);
         order.setStatus(requiresBarista ? "PAID" : "COMPLETED");
         order.setPaidAt(paidAt);
@@ -680,7 +699,7 @@ public class OrderService {
         }
         verifyNotHeldForPreparation(order);
         order.setStatus("COMPLETED");
-        order.setCompletedAt(LocalDateTime.now());
+        order.setCompletedAt(businessNow());
         if (staff2 != null && !staff2.isBlank()) {
             order.setStaff2(staff2.trim());
         }
@@ -705,7 +724,7 @@ public class OrderService {
     @Scheduled(fixedDelay = 30000)
     @Transactional
     public int expireStaleUnpaidOrders() {
-        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(unpaidTimeoutMinutes);
+        LocalDateTime cutoff = businessNow().minusMinutes(unpaidTimeoutMinutes);
         List<Order> staleOrders = orderRepository.findByStatusAndCreatedAtBefore("PENDING_PAYMENT", cutoff);
         for (Order order : staleOrders) {
             restoreStock(order);
@@ -724,7 +743,7 @@ public class OrderService {
     public SalesSummaryResponse getSalesSummary(LocalDate startDate, LocalDate endDate) {
         LocalDate targetEnd = endDate != null
             ? endDate
-            : (startDate != null ? startDate : LocalDate.now());
+            : (startDate != null ? startDate : businessToday());
         LocalDate targetStart = startDate != null ? startDate : targetEnd;
         if (targetStart.isAfter(targetEnd)) {
             LocalDate swapped = targetStart;
@@ -972,7 +991,7 @@ public class OrderService {
 
     private void verifyNotHeldForPreparation(Order order) {
         if (order.getPrepareAfter() != null
-            && LocalDateTime.now().isBefore(order.getPrepareAfter())) {
+            && businessNow().isBefore(order.getPrepareAfter())) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "This order is held until 1:00 PM during lunch break."
