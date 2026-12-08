@@ -1220,7 +1220,8 @@ textarea.input {
   display: flex;
   flex: 1;
   margin-bottom: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .schedule-preview .schedule-grid-table {
