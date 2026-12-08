@@ -612,7 +612,7 @@ export default function CashierDashboard({
         const [active, shifts, attendance] = await Promise.all([
           posApi.getActiveShifts(),
           posApi.getShifts(today),
-          posApi.getAttendance(today),
+          posApi.getAttendance(),
         ]);
         if (cancelled) return;
         const name = active?.staff1 || active?.staff2 || "";

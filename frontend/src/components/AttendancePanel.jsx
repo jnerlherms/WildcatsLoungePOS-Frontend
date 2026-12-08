@@ -106,7 +106,8 @@ export default function AttendancePanel() {
       const week = getWeekDates(today);
       const [shiftData, attendanceData] = await Promise.all([
         posApi.getWeekShifts(week[0], week[4]),
-        posApi.getAttendance(today),
+        // Omit date so backend uses business-timezone "today" (avoids browser/server date mismatch).
+        posApi.getAttendance(),
       ]);
       setShifts(shiftData || []);
       setRecords(attendanceData || []);
