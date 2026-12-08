@@ -26,7 +26,7 @@ public class StaffUser {
     @Column(nullable = false, length = 255)
     private String pin;
 
-    @Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT 1")
+    @Column(nullable = false)
     private boolean active = true;
 
     public Long getId() { return id; }

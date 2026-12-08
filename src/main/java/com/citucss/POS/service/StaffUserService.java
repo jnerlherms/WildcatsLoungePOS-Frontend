@@ -48,13 +48,15 @@ public class StaffUserService {
 
     @PostConstruct
     public void preparePinStorage() {
-        jdbcTemplate.execute("ALTER TABLE staff_users MODIFY COLUMN role VARCHAR(255) NOT NULL");
-        jdbcTemplate.execute("ALTER TABLE staff_users MODIFY COLUMN pin VARCHAR(255) NOT NULL");
-        jdbcTemplate.execute("UPDATE staff_users SET active = 1");
-        mergeDuplicateUsers();
-        migrateLegacyPins();
-        addNameUniqueConstraint();
-    }
+    jdbcTemplate.execute("ALTER TABLE staff_users ALTER COLUMN role TYPE VARCHAR(255)");
+    jdbcTemplate.execute("ALTER TABLE staff_users ALTER COLUMN role SET NOT NULL");
+    jdbcTemplate.execute("ALTER TABLE staff_users ALTER COLUMN pin TYPE VARCHAR(255)");
+    jdbcTemplate.execute("ALTER TABLE staff_users ALTER COLUMN pin SET NOT NULL");
+    jdbcTemplate.execute("UPDATE staff_users SET active = true");
+    mergeDuplicateUsers();
+    migrateLegacyPins();
+    addNameUniqueConstraint();
+}
 
     @Transactional
     public void mergeDuplicateUsers() {
@@ -93,9 +95,12 @@ public class StaffUserService {
 
     private void addNameUniqueConstraint() {
         Integer count = jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM information_schema.statistics " +
-                "WHERE table_schema = DATABASE() AND table_name = 'staff_users' " +
-                "AND index_name = 'uk_staff_users_name'",
+            "SELECT COUNT(*) FROM pg_constraint c " +
+                "JOIN pg_class t ON t.oid = c.conrelid " +
+                "JOIN pg_namespace n ON n.oid = t.relnamespace " +
+                "WHERE c.conname = 'uk_staff_users_name' " +
+                "AND t.relname = 'staff_users' " +
+                "AND n.nspname = current_schema()",
             Integer.class
         );
         if (count != null && count == 0) {

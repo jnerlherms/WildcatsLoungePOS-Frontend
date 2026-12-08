@@ -1,4 +1,7 @@
-export const BACKEND_BASE = `http://${window.location.hostname}:8080`;
+const rawBackendBase = (import.meta.env.VITE_BACKEND_URL || import.meta.env.VITE_API_URL || "").trim();
+const normalizedBackendBase = rawBackendBase === "/" ? "" : rawBackendBase.replace(/\/+$/, "");
+
+export const BACKEND_BASE = normalizedBackendBase || `http://${window.location.hostname}:8080`;
 const API_BASE = `${BACKEND_BASE}/api`;
 
 function readSessionToken() {

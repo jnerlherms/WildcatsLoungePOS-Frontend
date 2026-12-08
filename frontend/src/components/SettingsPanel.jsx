@@ -57,7 +57,7 @@ export default function SettingsPanel({ staffSession, onLogout }) {
   return (
     <div className="barista-wrap" style={{ maxWidth: "800px", margin: "0 auto" }}>
       <div className="section-heading">
-        <h2>POS Settings & Security</h2>
+        <h2>Settings</h2>
         <span className="muted">Manage your security PIN, notification preferences, and session info.</span>
       </div>
 
