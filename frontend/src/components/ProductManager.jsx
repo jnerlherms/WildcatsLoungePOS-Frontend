@@ -66,9 +66,10 @@ const parseTemperatureOptions = (product) => {
     try {
       const parsed = JSON.parse(product.temperatureOptionsJson);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed
+        const values = parsed
           .map((opt) => (opt === "Cold" ? "Iced" : opt))
           .filter((opt) => opt === "Hot" || opt === "Iced");
+        if (values.length > 0) return values;
       }
     } catch {}
   }
@@ -541,14 +542,24 @@ export default function ProductManager({ products, categories, onRefresh }) {
       [name]: type === "checkbox" ? checked : value,
     };
     if (name === "customizable" && checked) {
+      // Enabling drink options turns on the Size and Sweetness sub-options,
+      // but must not touch the Temperature selection.
+      next.sizeOption = true;
+      next.sweetnessOption = true;
       if (prev.sizeOptions.length === 0) {
         next.sizeOptions = defaultSizeOptions();
       }
-      if (!prev.temperatureOptions || prev.temperatureOptions.length === 0) {
-        next.temperatureOptions = defaultTemperatureOptions();
-      }
       if (!prev.sweetnessOptions || prev.sweetnessOptions.length === 0) {
         next.sweetnessOptions = defaultSweetnessOptions();
+      }
+    }
+    if (name === "sizeOption" || name === "sweetnessOption") {
+      const sizeOption =
+        name === "sizeOption" ? checked : prev.sizeOption !== false;
+      const sweetnessOption =
+        name === "sweetnessOption" ? checked : prev.sweetnessOption !== false;
+      if (!sizeOption && !sweetnessOption) {
+        next.customizable = false;
       }
     }
     if (name === "sameTemperaturePrice" && !checked) {
@@ -589,6 +600,10 @@ export default function ProductManager({ products, categories, onRefresh }) {
     setter((prev) => {
       const current = prev.temperatureOptions || [];
       const exists = current.includes(temp);
+      // Always keep at least one temperature selected.
+      if (exists && current.length <= 1) {
+        return prev;
+      }
       return {
         ...prev,
         temperatureOptions: exists
@@ -723,7 +738,9 @@ export default function ProductManager({ products, categories, onRefresh }) {
       stock: stockTracked ? String(product.stock ?? "") : "",
       categoryId: product.category?.id ? String(product.category.id) : "",
       active: Boolean(product.active),
-      customizable: Boolean(product.customizable),
+      customizable:
+        Boolean(product.customizable) &&
+        (product.sizeOption !== false || product.sweetnessOption !== false),
       sizeOption: product.sizeOption !== false,
       temperatureOption: product.temperatureOption !== false,
       sweetnessOption: product.sweetnessOption !== false,
