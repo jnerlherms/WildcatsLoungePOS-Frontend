@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { posApi } from "../api/posApi";
 import { subscribeToServerEvents } from "../api/serverEvents";
+import { groupProductsByCategory } from "../utils/productGroups";
 import {
   formatStaffOnDuty,
   getTodayIso,
@@ -222,6 +223,8 @@ export default function CounterSale({
       !selectedCategory || String(product.category?.id) === String(selectedCategory);
     return product.active && matchesSearch && matchesCategory;
   });
+
+  const productGroups = groupProductsByCategory(visibleProducts);
 
   const cartQuantity = useCallback(
     (productId) =>
@@ -540,52 +543,59 @@ export default function CounterSale({
               <p>No items match your search.</p>
             </div>
           ) : (
-            <div className="product-grid">
-              {visibleProducts.map((product) => {
-                const outOfStock = product.stock <= 0;
-                const inSaleQty = cartQuantity(product.id);
-                return (
-                  <button
-                    key={product.id}
-                    type="button"
-                    className={`product-card ${outOfStock ? "out-of-stock" : ""} ${
-                      inSaleQty > 0 ? "in-cart" : ""
-                    }`}
-                    onClick={() => addProduct(product)}
-                    disabled={outOfStock}
-                  >
-                    {inSaleQty > 0 && (
-                      <span className="cart-qty-pill">{inSaleQty} in sale</span>
-                    )}
-                    <div className="product-meta">
-                      <div className="product-thumb">{getInitials(product.name)}</div>
-                      <span className="badge">
-                        {product.category?.name || "Menu"}
-                      </span>
-                    </div>
-                    <div>
-                      <h3 className="product-name">{product.name}</h3>
-                      <span className="sku">
-                        {requiresBarista(product)
-                          ? "Goes to Order Queue"
-                          : "Ready immediately"}
-                      </span>
-                    </div>
-                    <div className="product-footer">
-                      <span className="price">{formatMoney(product.price)}</span>
-                      <span
-                        className={`stock ${outOfStock ? "danger" : "available"}`}
+            <div className="product-grid" key={selectedCategory || "all"}>
+              {productGroups.map((group) => (
+                <Fragment key={group.key}>
+                  <div className="product-grid-divider">
+                    <span>{group.name}</span>
+                  </div>
+                  {group.products.map((product) => {
+                    const outOfStock = product.stock <= 0;
+                    const inSaleQty = cartQuantity(product.id);
+                    return (
+                      <button
+                        key={product.id}
+                        type="button"
+                        className={`product-card ${outOfStock ? "out-of-stock" : ""} ${
+                          inSaleQty > 0 ? "in-cart" : ""
+                        }`}
+                        onClick={() => addProduct(product)}
+                        disabled={outOfStock}
                       >
-                        {outOfStock
-                          ? "Unavailable"
-                          : product.category?.categoryType === "PASTRY"
-                            ? `${product.stock} available`
-                            : "Available"}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+                        {inSaleQty > 0 && (
+                          <span className="cart-qty-pill">{inSaleQty} in sale</span>
+                        )}
+                        <div className="product-meta">
+                          <div className="product-thumb">{getInitials(product.name)}</div>
+                          <span className="badge">
+                            {product.category?.name || "Menu"}
+                          </span>
+                        </div>
+                        <div>
+                          <h3 className="product-name">{product.name}</h3>
+                          <span className="sku">
+                            {requiresBarista(product)
+                              ? "Goes to Order Queue"
+                              : "Ready immediately"}
+                          </span>
+                        </div>
+                        <div className="product-footer">
+                          <span className="price">{formatMoney(product.price)}</span>
+                          <span
+                            className={`stock ${outOfStock ? "danger" : "available"}`}
+                          >
+                            {outOfStock
+                              ? "Unavailable"
+                              : product.category?.categoryType === "PASTRY"
+                                ? `${product.stock} available`
+                                : "Available"}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </Fragment>
+              ))}
             </div>
           )}
         </section>

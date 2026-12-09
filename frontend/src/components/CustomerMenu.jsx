@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { posApi } from "../api/posApi";
 import { subscribeToServerEvents } from "../api/serverEvents";
+import { groupProductsByCategory } from "../utils/productGroups";
 import { isLunchBreakAt } from "../utils/staffStatus";
 import Toast, { ToastContainer } from "./Toast";
 
@@ -314,6 +315,8 @@ export default function CustomerMenu({
       (p.sku && p.sku.toLowerCase().includes(q));
     return matchesCategory && matchesSearch;
   });
+
+  const productGroups = groupProductsByCategory(visibleProducts);
 
   const frequentItems = useMemo(() => {
     const history = new Set(historyOrderIds);
@@ -889,46 +892,53 @@ export default function CustomerMenu({
             <p>No menu items match your search.</p>
           </div>
         ) : (
-          <div className="product-grid">
-            {visibleProducts.map((product) => {
-              const outOfStock = product.stock <= 0;
-              const inCartQty = getCartQuantity(product.id);
-              return (
-                <button
-                  key={product.id}
-                  type="button"
-                  className={`product-card ${outOfStock ? "out-of-stock" : ""} ${
-                    inCartQty > 0 ? "in-cart" : ""
-                  }`}
-                  onClick={() => handleProductClick(product)}
-                  disabled={outOfStock}
-                >
-                  {inCartQty > 0 && (
-                    <span className="cart-qty-pill">{inCartQty} in order</span>
-                  )}
-                  <div className="product-meta">
-                    <div className="product-thumb">
-                      {getInitials(product.name)}
-                    </div>
-                    <span className="badge">
-                      {product.category?.name || "Menu"}
-                    </span>
-                  </div>
-                  <div>
-                    <h3 className="product-name">{product.name}</h3>
-                    {(product.customizable || getTemperatureOptions(product).length > 0) && !outOfStock && (
-                      <span className="sku">Sizes &amp; options available</span>
-                    )}
-                  </div>
-                  <div className="product-footer">
-                    <span className="price">{formatMoney(product.price)}</span>
-                    <span className={`stock ${outOfStock ? "danger" : "available"}`}>
-                      {outOfStock ? "Unavailable" : "Available"}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+          <div className="product-grid" key={selectedCategory || "all"}>
+            {productGroups.map((group) => (
+              <Fragment key={group.key}>
+                <div className="product-grid-divider">
+                  <span>{group.name}</span>
+                </div>
+                {group.products.map((product) => {
+                  const outOfStock = product.stock <= 0;
+                  const inCartQty = getCartQuantity(product.id);
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      className={`product-card ${outOfStock ? "out-of-stock" : ""} ${
+                        inCartQty > 0 ? "in-cart" : ""
+                      }`}
+                      onClick={() => handleProductClick(product)}
+                      disabled={outOfStock}
+                    >
+                      {inCartQty > 0 && (
+                        <span className="cart-qty-pill">{inCartQty} in order</span>
+                      )}
+                      <div className="product-meta">
+                        <div className="product-thumb">
+                          {getInitials(product.name)}
+                        </div>
+                        <span className="badge">
+                          {product.category?.name || "Menu"}
+                        </span>
+                      </div>
+                      <div>
+                        <h3 className="product-name">{product.name}</h3>
+                        {(product.customizable || getTemperatureOptions(product).length > 0) && !outOfStock && (
+                          <span className="sku">Sizes &amp; options available</span>
+                        )}
+                      </div>
+                      <div className="product-footer">
+                        <span className="price">{formatMoney(product.price)}</span>
+                        <span className={`stock ${outOfStock ? "danger" : "available"}`}>
+                          {outOfStock ? "Unavailable" : "Available"}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </Fragment>
+            ))}
           </div>
         )}
       </section>
