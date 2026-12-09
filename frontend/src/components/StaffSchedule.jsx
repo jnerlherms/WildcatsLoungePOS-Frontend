@@ -367,6 +367,7 @@ export default function StaffSchedule({ canEdit = false }) {
   const [editingShiftId, setEditingShiftId] = useState(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [dayFilter, setDayFilter] = useState("");
+  const [staffUsers, setStaffUsers] = useState([]);
 
   const visibleDays = useMemo(
     () => (dayFilter ? [dayFilter] : weekDates),
@@ -457,6 +458,48 @@ export default function StaffSchedule({ canEdit = false }) {
     loadShifts();
   }, [loadShifts]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadStaffUsers = async () => {
+      try {
+        const data = await posApi.getStaffUsers();
+        if (!cancelled) setStaffUsers(Array.isArray(data) ? data : []);
+      } catch {
+        if (!cancelled) setStaffUsers([]);
+      }
+    };
+    loadStaffUsers();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const staffOptions = useMemo(() => {
+    const names = new Map();
+    staffUsers
+      .filter((user) =>
+        String(user.role || "")
+          .toUpperCase()
+          .split(",")
+          .map((part) => part.trim())
+          .includes("STAFF")
+      )
+      .forEach((user) => {
+        const name = String(user.name || "").trim();
+        if (name) names.set(name.toLowerCase(), name);
+      });
+    if (staffName.trim()) {
+      const current = staffName.trim();
+      if (!names.has(current.toLowerCase())) names.set(current.toLowerCase(), current);
+    }
+    return [
+      { value: "", label: "Select staff member" },
+      ...Array.from(names.values())
+        .sort((left, right) => left.localeCompare(right))
+        .map((name) => ({ value: name, label: name })),
+    ];
+  }, [staffUsers, staffName]);
+
   const openAddShift = () => {
     setEditingShiftId(null);
     setDay("");
@@ -507,8 +550,16 @@ export default function StaffSchedule({ canEdit = false }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setSaving(true);
     setError("");
+    if (!day || !staffName.trim()) {
+      setError("Please select a day and a staff member.");
+      return;
+    }
+    if (!startTime || !endTime || endTime <= startTime) {
+      setError("End time must be after start time.");
+      return;
+    }
+    setSaving(true);
     const payload = {
       shiftDate: day,
       staffName,
@@ -636,10 +687,9 @@ export default function StaffSchedule({ canEdit = false }) {
       />
 
       {showAddShift && canEdit && (
-        <div className="modal-backdrop" onClick={() => setShowAddShift(false)}>
+        <div className="modal-backdrop">
           <div
             className={`modal ${day ? "modal-compact" : "modal-wide"}`}
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
               <h3>{editingShiftId ? "Edit Shift" : "Add Shift"}</h3>
@@ -670,17 +720,15 @@ export default function StaffSchedule({ canEdit = false }) {
                       ]}
                     />
                   </div>
-                  <label className="field">
+                  <div className="field">
                     <span>Staff Name</span>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="e.g. Anna"
+                    <FilterSelect
                       value={staffName}
-                      onChange={(e) => setStaffName(e.target.value)}
-                      required
+                      onChange={setStaffName}
+                      ariaLabel="Staff Name"
+                      options={staffOptions}
                     />
-                  </label>
+                  </div>
                   <div className="field">
                     <span>Start Time</span>
                     <FilterSelect
