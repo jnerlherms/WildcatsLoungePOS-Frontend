@@ -197,26 +197,28 @@ function ProductFields({
           required
         />
       </label>
-      <div className="field">
-        <span>Category</span>
-        <FilterSelect
-          value={data.categoryId}
-          ariaLabel="Category"
-          onChange={(value) =>
-            onChange({
-              target: { name: "categoryId", value, type: "select-one" },
-            })
-          }
-          options={[
-            { value: "", label: "Uncategorized" },
-            ...data.categories.map((category) => ({
-              value: String(category.id),
-              label: category.name,
-            })),
-          ]}
-        />
-      </div>
-      <div className="two-col">
+      {!isAddon && (
+        <div className="field">
+          <span>Category</span>
+          <FilterSelect
+            value={data.categoryId}
+            ariaLabel="Category"
+            onChange={(value) =>
+              onChange({
+                target: { name: "categoryId", value, type: "select-one" },
+              })
+            }
+            options={[
+              { value: "", label: "Uncategorized" },
+              ...data.categories.map((category) => ({
+                value: String(category.id),
+                label: category.name,
+              })),
+            ]}
+          />
+        </div>
+      )}
+      {isAddon ? (
         <label className="field">
           <span>Base Price (₱)</span>
           <input
@@ -231,24 +233,41 @@ function ProductFields({
             required
           />
         </label>
-        <label className="field">
-          <span>Stock</span>
-          {isStockTrackedCategory(data.categoryId, data.categories) ? (
+      ) : (
+        <div className="two-col">
+          <label className="field">
+            <span>Base Price (₱)</span>
             <input
-              name="stock"
+              name="price"
               type="number"
+              step="0.01"
               min="0"
               className="input"
-              placeholder="0"
-              value={data.stock}
+              placeholder="0.00"
+              value={data.price}
               onChange={onChange}
               required
             />
-          ) : (
-            <div className="input staff-status">N/A</div>
-          )}
-        </label>
-      </div>
+          </label>
+          <label className="field">
+            <span>Stock</span>
+            {isStockTrackedCategory(data.categoryId, data.categories) ? (
+              <input
+                name="stock"
+                type="number"
+                min="0"
+                className="input"
+                placeholder="0"
+                value={data.stock}
+                onChange={onChange}
+                required
+              />
+            ) : (
+              <div className="input staff-status">N/A</div>
+            )}
+          </label>
+        </div>
+      )}
       {!isPastry && !isAddon && (
         <>
           <div className="size-options-editor">
@@ -574,14 +593,22 @@ export default function ProductManager({ products, categories, onRefresh }) {
   };
 
   const openAdd = (mode = "product") => {
+    const addonCategory = categories.find((c) => c.categoryType === "ADDON");
+    if (mode === "addon" && !addonCategory) {
+      setError(
+        "Create a category with type Add-on first, then add your add-on product."
+      );
+      return;
+    }
     setEditingId(null);
     setAddMode(mode);
-    const addonCategory = categories.find((c) => c.categoryType === "ADDON");
     setFormData({
       ...emptyForm,
       categoryId: mode === "addon" && addonCategory ? String(addonCategory.id) : "",
       temperatureOptions: mode === "addon" ? [] : defaultTemperatureOptions(),
       temperatureOption: mode !== "addon",
+      sizeOptions: mode === "addon" ? [] : defaultSizeOptions(),
+      sweetnessOptions: mode === "addon" ? [] : defaultSweetnessOptions(),
     });
     setError("");
     setAdding(true);
@@ -794,7 +821,10 @@ export default function ProductManager({ products, categories, onRefresh }) {
                 data={{ ...formData, categories }}
                 onChange={handleChange}
                 isPastry={isPastryCategory(formData.categoryId, categories)}
-                isAddon={isAddonCategory(formData.categoryId, categories)}
+                isAddon={
+                  addMode === "addon" ||
+                  isAddonCategory(formData.categoryId, categories)
+                }
                 onSizeOptionChange={(index, key, value) =>
                   updateSizeOption(setFormData, index, key, value)
                 }
@@ -879,7 +909,11 @@ export default function ProductManager({ products, categories, onRefresh }) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
-              <h3>Edit Product</h3>
+              <h3>
+                {isAddonCategory(editData.categoryId, categories)
+                  ? "Edit Add-on"
+                  : "Edit Product"}
+              </h3>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
