@@ -4,7 +4,10 @@ import com.citucss.POS.entity.Category;
 import com.citucss.POS.entity.Product;
 import com.citucss.POS.repository.CategoryRepository;
 import com.citucss.POS.repository.ProductRepository;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,8 +24,14 @@ public class CategoryService {
         this.productRepository = productRepository;
     }
 
+    private static final Comparator<Category> CATEGORY_ORDER = Comparator
+        .comparing(Category::getSortOrder, Comparator.nullsLast(Integer::compareTo))
+        .thenComparing(Category::getName, String.CASE_INSENSITIVE_ORDER);
+
     public List<Category> getAllCategories() {
-        return categoryRepository.findAll();
+        return categoryRepository.findAll().stream()
+            .sorted(CATEGORY_ORDER)
+            .toList();
     }
 
     public Category getCategoryById(Long id) {
@@ -37,6 +46,12 @@ public class CategoryService {
         });
         category.setName(name);
         category.setCategoryType(normalizeType(category.getCategoryType()));
+        int nextOrder = categoryRepository.findAll().stream()
+            .map(Category::getSortOrder)
+            .filter(order -> order != null)
+            .max(Integer::compareTo)
+            .orElse(-1) + 1;
+        category.setSortOrder(nextOrder);
         return categoryRepository.save(category);
     }
 
@@ -52,6 +67,31 @@ public class CategoryService {
         existing.setDescription(updated.getDescription());
         existing.setCategoryType(normalizeType(updated.getCategoryType()));
         return categoryRepository.save(existing);
+    }
+
+    @Transactional
+    public List<Category> reorderCategories(List<Long> categoryIds) {
+        List<Category> categories = categoryRepository.findAll();
+        Map<Long, Category> byId = new HashMap<>();
+        for (Category category : categories) {
+            byId.put(category.getId(), category);
+        }
+        int position = 0;
+        if (categoryIds != null) {
+            for (Long id : categoryIds) {
+                Category category = byId.remove(id);
+                if (category != null) {
+                    category.setSortOrder(position++);
+                }
+            }
+        }
+        for (Category category : categories) {
+            if (byId.containsKey(category.getId())) {
+                category.setSortOrder(position++);
+            }
+        }
+        categoryRepository.saveAll(categories);
+        return categories.stream().sorted(CATEGORY_ORDER).toList();
     }
 
     @Transactional

@@ -97,6 +97,24 @@ const getSweetnessOptions = (product) => {
   return ["100% Sugar", "75% Sugar", "50% Sugar", "0% Sugar"];
 };
 
+const getSelectedTemperature = (options) => {
+  const parts = String(options || "")
+    .split("•")
+    .map((part) => part.trim().toLowerCase());
+  return parts.find((part) => part === "hot" || part === "iced") || "";
+};
+
+const getTemperaturePrice = (product, options) => {
+  const temperature = getSelectedTemperature(options);
+  if (temperature === "iced" && product?.icedPrice != null) {
+    return Number(product.icedPrice);
+  }
+  if (temperature === "hot" && product?.hotPrice != null) {
+    return Number(product.hotPrice);
+  }
+  return Number(product?.price || 0);
+};
+
 const ORDER_IDS_KEY = "pos_order_ids";
 const LEGACY_ORDER_ID_KEY = "pos_active_order_id";
 const ACTIVE_STATUSES = ["PENDING_PAYMENT", "PAID", "READY"];
@@ -345,8 +363,8 @@ export default function CustomerMenu({
       .filter((item) => item.product.id === productId)
       .reduce((sum, item) => sum + item.quantity, 0);
 
-  const computeUnitPrice = (product, size) => {
-    const base = Number(product.price || 0);
+  const computeUnitPrice = (product, size, options) => {
+    const base = getTemperaturePrice(product, options);
     if (!product?.customizable || !size) return base;
     const option = getSizeOptions(product).find(
       (item) => item.name.toLowerCase() === String(size).toLowerCase()
@@ -366,7 +384,7 @@ export default function CustomerMenu({
       return;
     }
 
-    const unitPrice = computeUnitPrice(product, size);
+    const unitPrice = computeUnitPrice(product, size, options);
     const lineKey = `${product.id}|${size || ""}|${options || ""}`;
     setError("");
 
@@ -794,7 +812,11 @@ export default function CustomerMenu({
                       {[item.size, item.options].filter(Boolean).join(" • ")}
                     </span>
                   )}
-                  <span>{formatMoney(computeUnitPrice(item.product, item.size))}</span>
+                  <span>
+                    {formatMoney(
+                      computeUnitPrice(item.product, item.size, item.options)
+                    )}
+                  </span>
                   <div className="frequent-order-actions">
                     <button
                       type="button"
@@ -1155,7 +1177,13 @@ export default function CustomerMenu({
 
               <button type="submit" className="btn btn-primary btn-block">
                 Add to Order —{" "}
-                {formatMoney(computeUnitPrice(customizingProduct, selectedSize))}
+                {formatMoney(
+                  computeUnitPrice(
+                    customizingProduct,
+                    selectedSize,
+                    selectedTemp
+                  )
+                )}
               </button>
             </form>
           </div>

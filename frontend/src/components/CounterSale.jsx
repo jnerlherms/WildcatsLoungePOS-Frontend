@@ -81,6 +81,24 @@ const getSweetnessOptions = (product) => {
   return ["100% Sugar", "75% Sugar", "50% Sugar", "0% Sugar"];
 };
 
+const getSelectedTemperature = (options) => {
+  const parts = String(options || "")
+    .split("•")
+    .map((part) => part.trim().toLowerCase());
+  return parts.find((part) => part === "hot" || part === "iced") || "";
+};
+
+const getTemperaturePrice = (product, options) => {
+  const temperature = getSelectedTemperature(options);
+  if (temperature === "iced" && product?.icedPrice != null) {
+    return Number(product.icedPrice);
+  }
+  if (temperature === "hot" && product?.hotPrice != null) {
+    return Number(product.hotPrice);
+  }
+  return Number(product?.price || 0);
+};
+
 const requiresBarista = (product) => {
   const type = product.category?.categoryType;
   if (type) return String(type).toUpperCase() !== "PASTRY";
@@ -213,8 +231,8 @@ export default function CounterSale({
     [cart]
   );
 
-  const computeUnitPrice = (product, size) => {
-    const base = Number(product.price || 0);
+  const computeUnitPrice = (product, size, options) => {
+    const base = getTemperaturePrice(product, options);
     if (!product?.customizable || !size) return base;
     const option = getSizeOptions(product).find(
       (item) => item.name.toLowerCase() === String(size).toLowerCase()
@@ -234,7 +252,7 @@ export default function CounterSale({
       return;
     }
 
-    const unitPrice = computeUnitPrice(product, size);
+    const unitPrice = computeUnitPrice(product, size, options);
     const lineKey = `${product.id}|${size || ""}|${options || ""}`;
     setError("");
 
@@ -938,7 +956,13 @@ export default function CounterSale({
 
               <button type="submit" className="btn btn-primary btn-block">
                 Add to Order —{" "}
-                {formatMoney(computeUnitPrice(customizingProduct, selectedSize))}
+                {formatMoney(
+                  computeUnitPrice(
+                    customizingProduct,
+                    selectedSize,
+                    selectedTemp
+                  )
+                )}
               </button>
             </form>
           </div>

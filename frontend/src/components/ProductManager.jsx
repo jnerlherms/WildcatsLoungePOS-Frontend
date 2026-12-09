@@ -27,6 +27,9 @@ const emptyForm = {
   sweetnessOptions: defaultSweetnessOptions(),
   mediumAddon: "15",
   largeAddon: "30",
+  sameTemperaturePrice: true,
+  hotPrice: "",
+  icedPrice: "",
 };
 
 const parseSizeOptions = (product) => {
@@ -120,6 +123,13 @@ const buildPayload = (data, categories) => {
   const temperatureOptions = (data.temperatureOptions || []).filter(
     (opt) => opt === "Hot" || opt === "Iced"
   );
+  const bothTemperatures =
+    !isPastry &&
+    !isAddon &&
+    temperatureOptions.includes("Hot") &&
+    temperatureOptions.includes("Iced");
+  const separateTemperaturePrice =
+    bothTemperatures && data.sameTemperaturePrice === false;
 
   return {
     sku: data.sku.trim() || null,
@@ -158,6 +168,14 @@ const buildPayload = (data, categories) => {
     mediumAddon: customizable && data.sizeOption !== false ? Number(data.mediumAddon || 0) : 0,
     largeAddon:
       customizable && data.sizeOption !== false ? Number(data.largeAddon || 0) : 0,
+    hotPrice:
+      separateTemperaturePrice && data.hotPrice !== ""
+        ? Number(data.hotPrice)
+        : null,
+    icedPrice:
+      separateTemperaturePrice && data.icedPrice !== ""
+        ? Number(data.icedPrice)
+        : null,
   };
 };
 
@@ -294,6 +312,52 @@ function ProductFields({
                 Choose at least one temperature option.
               </p>
             )}
+            {(data.temperatureOptions || []).includes("Hot") &&
+              (data.temperatureOptions || []).includes("Iced") && (
+                <>
+                  <label className="checkbox-field" style={{ marginTop: "0.65rem" }}>
+                    <input
+                      name="sameTemperaturePrice"
+                      type="checkbox"
+                      checked={data.sameTemperaturePrice !== false}
+                      onChange={onChange}
+                    />
+                    <span>Hot and Iced have the same price</span>
+                  </label>
+                  {data.sameTemperaturePrice === false && (
+                    <div className="two-col" style={{ marginTop: "0.65rem" }}>
+                      <label className="field">
+                        <span>Hot Price (₱)</span>
+                        <input
+                          name="hotPrice"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          className="input"
+                          placeholder="0.00"
+                          value={data.hotPrice}
+                          onChange={onChange}
+                          required
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Iced Price (₱)</span>
+                        <input
+                          name="icedPrice"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          className="input"
+                          placeholder="0.00"
+                          value={data.icedPrice}
+                          onChange={onChange}
+                          required
+                        />
+                      </label>
+                    </div>
+                  )}
+                </>
+              )}
           </div>
 
           <label className="checkbox-field">
@@ -464,6 +528,10 @@ export default function ProductManager({ products, categories, onRefresh }) {
   const [editError, setEditError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [showCategoryOrder, setShowCategoryOrder] = useState(false);
+  const [categoryOrder, setCategoryOrder] = useState([]);
+  const [orderSaving, setOrderSaving] = useState(false);
+  const [orderError, setOrderError] = useState("");
 
   const applyFieldChange = (prev, e) => {
     const { name, value, type, checked } = e.target;
@@ -481,6 +549,10 @@ export default function ProductManager({ products, categories, onRefresh }) {
       if (!prev.sweetnessOptions || prev.sweetnessOptions.length === 0) {
         next.sweetnessOptions = defaultSweetnessOptions();
       }
+    }
+    if (name === "sameTemperaturePrice" && !checked) {
+      if (!prev.hotPrice) next.hotPrice = prev.price || "";
+      if (!prev.icedPrice) next.icedPrice = prev.price || "";
     }
     return next;
   };
@@ -554,6 +626,17 @@ export default function ProductManager({ products, categories, onRefresh }) {
       setError("Select at least one temperature option (Hot or Iced).");
       return;
     }
+    if (
+      !isPastry &&
+      !isAddon &&
+      (formData.temperatureOptions || []).includes("Hot") &&
+      (formData.temperatureOptions || []).includes("Iced") &&
+      formData.sameTemperaturePrice === false &&
+      (formData.hotPrice === "" || formData.icedPrice === "")
+    ) {
+      setError("Enter both Hot and Iced prices.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -574,6 +657,17 @@ export default function ProductManager({ products, categories, onRefresh }) {
     const isAddon = isAddonCategory(editData.categoryId, categories);
     if (!isPastry && !isAddon && !(editData.temperatureOptions || []).length) {
       setEditError("Select at least one temperature option (Hot or Iced).");
+      return;
+    }
+    if (
+      !isPastry &&
+      !isAddon &&
+      (editData.temperatureOptions || []).includes("Hot") &&
+      (editData.temperatureOptions || []).includes("Iced") &&
+      editData.sameTemperaturePrice === false &&
+      (editData.hotPrice === "" || editData.icedPrice === "")
+    ) {
+      setEditError("Enter both Hot and Iced prices.");
       return;
     }
     setSaving(true);
@@ -640,6 +734,10 @@ export default function ProductManager({ products, categories, onRefresh }) {
       sweetnessOptions: parseSweetnessOptions(product),
       mediumAddon: String(product.mediumAddon ?? 15),
       largeAddon: String(product.largeAddon ?? 30),
+      sameTemperaturePrice:
+        product.hotPrice == null && product.icedPrice == null,
+      hotPrice: product.hotPrice == null ? "" : String(product.hotPrice),
+      icedPrice: product.icedPrice == null ? "" : String(product.icedPrice),
     });
     setEditError("");
   };
@@ -667,8 +765,64 @@ export default function ProductManager({ products, categories, onRefresh }) {
     }
   };
 
-  const addonProducts = products.filter(isAddonProduct);
-  const regularProducts = products.filter((p) => !isAddonProduct(p));
+  const openCategoryOrder = () => {
+    setCategoryOrder([...categories]);
+    setOrderError("");
+    setShowCategoryOrder(true);
+  };
+
+  const closeCategoryOrder = () => {
+    if (orderSaving) return;
+    setShowCategoryOrder(false);
+    setOrderError("");
+  };
+
+  const moveCategory = (index, direction) => {
+    setCategoryOrder((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const saveCategoryOrder = async () => {
+    setOrderSaving(true);
+    setOrderError("");
+    try {
+      await posApi.reorderCategories(categoryOrder.map((category) => category.id));
+      await onRefresh();
+      setShowCategoryOrder(false);
+    } catch (err) {
+      setOrderError(err.message || "Failed to save category order.");
+    } finally {
+      setOrderSaving(false);
+    }
+  };
+
+  const categoryRank = new Map(
+    categories.map((category, index) => [String(category.id), index])
+  );
+  const sortProducts = (items) =>
+    [...items].sort((left, right) => {
+      const leftRank = categoryRank.has(String(left.category?.id))
+        ? categoryRank.get(String(left.category?.id))
+        : Number.MAX_SAFE_INTEGER;
+      const rightRank = categoryRank.has(String(right.category?.id))
+        ? categoryRank.get(String(right.category?.id))
+        : Number.MAX_SAFE_INTEGER;
+      return (
+        leftRank - rightRank ||
+        String(left.category?.name || "").localeCompare(
+          String(right.category?.name || "")
+        ) ||
+        String(left.name || "").localeCompare(String(right.name || ""))
+      );
+    });
+
+  const addonProducts = sortProducts(products.filter(isAddonProduct));
+  const regularProducts = sortProducts(products.filter((p) => !isAddonProduct(p)));
 
   const renderProductRows = (rows, colSpan) => {
     if (rows.length === 0) {
@@ -700,7 +854,7 @@ export default function ProductManager({ products, categories, onRefresh }) {
           ) : product.category?.categoryType === "ADDON" ? (
             <span className="badge success">Add-on</span>
           ) : (
-            <span className="muted">Standard</span>
+            <span className="badge">Standard</span>
           )}
         </td>
         <td>{isStockTrackedProduct(product) ? product.stock : "N/A"}</td>
@@ -748,9 +902,18 @@ export default function ProductManager({ products, categories, onRefresh }) {
       <section className="panel products-panel">
         <div className="section-heading">
           <h2>Products ({regularProducts.length})</h2>
-          <button type="button" className="btn btn-primary" onClick={() => openAdd("product")}>
-            Add Product
-          </button>
+          <div className="section-heading-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={openCategoryOrder}
+            >
+              Category Order
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => openAdd("product")}>
+              Add Product
+            </button>
+          </div>
         </div>
 
         <div className="table-wrap">
@@ -799,11 +962,86 @@ export default function ProductManager({ products, categories, onRefresh }) {
         </div>
       </section>
 
+      {showCategoryOrder && (
+        <div className="modal-backdrop" onClick={closeCategoryOrder}>
+          <div
+            className="modal modal-compact"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3>Category Order</h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={closeCategoryOrder}
+                disabled={orderSaving}
+              >
+                Close
+              </button>
+            </div>
+            <p className="muted">
+              Use the arrows to control which categories appear first in the
+              products list and menu.
+            </p>
+            {orderError && <div className="alert error">{orderError}</div>}
+            <div className="category-order-list">
+              {categoryOrder.map((category, index) => (
+                <div className="category-order-row" key={category.id}>
+                  <div className="category-order-name">
+                    <strong>{category.name}</strong>
+                    <span className="badge">{category.categoryType || "DRINK"}</span>
+                  </div>
+                  <div className="category-order-actions">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Move ${category.name} up`}
+                      onClick={() => moveCategory(index, -1)}
+                      disabled={index === 0 || orderSaving}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Move ${category.name} down`}
+                      onClick={() => moveCategory(index, 1)}
+                      disabled={
+                        index === categoryOrder.length - 1 || orderSaving
+                      }
+                    >
+                      ↓
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={closeCategoryOrder}
+                disabled={orderSaving}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={saveCategoryOrder}
+                disabled={orderSaving}
+              >
+                {orderSaving ? "Saving..." : "Save Order"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {adding && (
-        <div className="modal-backdrop" onClick={closeAdd}>
+        <div className="modal-backdrop">
           <div
             className="modal product-edit-modal"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
               <h3>{addMode === "addon" ? "Add Add-on" : "Add Product"}</h3>
@@ -903,10 +1141,9 @@ export default function ProductManager({ products, categories, onRefresh }) {
       )}
 
       {editingId && (
-        <div className="modal-backdrop" onClick={closeEdit}>
+        <div className="modal-backdrop">
           <div
             className="modal product-edit-modal"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
               <h3>

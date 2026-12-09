@@ -402,7 +402,11 @@ public class OrderService {
         BigDecimal total = BigDecimal.ZERO;
         for (OrderItemRequest item : items) {
             Product product = loadedProducts.get(item.getProductId());
-            BigDecimal unitPrice = resolveUnitPrice(product, normalizeSize(product, item.getSize()));
+            BigDecimal unitPrice = resolveUnitPrice(
+                product,
+                normalizeSize(product, item.getSize()),
+                item.getOptions()
+            );
             total = total.add(unitPrice.multiply(BigDecimal.valueOf(item.getQuantity())));
         }
         return total;
@@ -504,7 +508,7 @@ public class OrderService {
             String cleanOptions = itemReq.getOptions() != null && !itemReq.getOptions().isBlank()
                 ? itemReq.getOptions().trim()
                 : null;
-            BigDecimal unitPrice = resolveUnitPrice(product, normalizedSize);
+            BigDecimal unitPrice = resolveUnitPrice(product, normalizedSize, cleanOptions);
             BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(itemReq.getQuantity()));
             totalAmount = totalAmount.add(subtotal);
 
@@ -872,8 +876,30 @@ public class OrderService {
         return upper;
     }
 
-    private BigDecimal resolveUnitPrice(Product product, String size) {
+    private BigDecimal resolveTemperaturePrice(Product product, String options) {
         BigDecimal base = product.getPrice();
+        if (options == null || options.isBlank()) {
+            return base;
+        }
+        String temperature = "";
+        for (String part : options.split("[•,]")) {
+            String token = part.trim().toLowerCase();
+            if ("hot".equals(token) || "iced".equals(token)) {
+                temperature = token;
+                break;
+            }
+        }
+        if ("iced".equals(temperature) && product.getIcedPrice() != null) {
+            return product.getIcedPrice();
+        }
+        if ("hot".equals(temperature) && product.getHotPrice() != null) {
+            return product.getHotPrice();
+        }
+        return base;
+    }
+
+    private BigDecimal resolveUnitPrice(Product product, String size, String options) {
+        BigDecimal base = resolveTemperaturePrice(product, options);
         if (!Boolean.TRUE.equals(product.getCustomizable()) || size == null) {
             return base;
         }

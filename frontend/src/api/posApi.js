@@ -76,6 +76,11 @@ export const posApi = {
   updateCategory: (id, payload) =>
     request(`/categories/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
   deleteCategory: (id) => request(`/categories/${id}`, { method: "DELETE" }),
+  reorderCategories: (categoryIds) =>
+    request("/categories/order", {
+      method: "PUT",
+      body: JSON.stringify(categoryIds),
+    }),
 
   // Products
   getProducts: (search = "", categoryId = "") => {

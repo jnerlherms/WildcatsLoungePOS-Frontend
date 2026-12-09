@@ -61,6 +61,12 @@ public class Product {
     @Column(name = "large_addon", precision = 10, scale = 2)
     private BigDecimal largeAddon = BigDecimal.valueOf(30);
 
+    @Column(name = "hot_price", precision = 10, scale = 2)
+    private BigDecimal hotPrice;
+
+    @Column(name = "iced_price", precision = 10, scale = 2)
+    private BigDecimal icedPrice;
+
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "category_id")
     private Category category;
@@ -186,6 +192,22 @@ public class Product {
 
     public void setLargeAddon(BigDecimal largeAddon) {
         this.largeAddon = largeAddon;
+    }
+
+    public BigDecimal getHotPrice() {
+        return hotPrice;
+    }
+
+    public void setHotPrice(BigDecimal hotPrice) {
+        this.hotPrice = hotPrice;
+    }
+
+    public BigDecimal getIcedPrice() {
+        return icedPrice;
+    }
+
+    public void setIcedPrice(BigDecimal icedPrice) {
+        this.icedPrice = icedPrice;
     }
 
     public Category getCategory() {

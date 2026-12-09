@@ -17,6 +17,8 @@ public class ProductRequest {
     private String sweetnessOptionsJson;
     private BigDecimal mediumAddon;
     private BigDecimal largeAddon;
+    private BigDecimal hotPrice;
+    private BigDecimal icedPrice;
     private Long categoryId;
 
     public String getSku() {
@@ -129,6 +131,22 @@ public class ProductRequest {
 
     public void setLargeAddon(BigDecimal largeAddon) {
         this.largeAddon = largeAddon;
+    }
+
+    public BigDecimal getHotPrice() {
+        return hotPrice;
+    }
+
+    public void setHotPrice(BigDecimal hotPrice) {
+        this.hotPrice = hotPrice;
+    }
+
+    public BigDecimal getIcedPrice() {
+        return icedPrice;
+    }
+
+    public void setIcedPrice(BigDecimal icedPrice) {
+        this.icedPrice = icedPrice;
     }
 
     public Long getCategoryId() {

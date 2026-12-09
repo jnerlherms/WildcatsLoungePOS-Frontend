@@ -39,6 +39,11 @@ public class CategoryController {
         return ResponseEntity.status(HttpStatus.CREATED).body(categoryService.createCategory(category));
     }
 
+    @PutMapping("/order")
+    public List<Category> reorderCategories(@RequestBody List<Long> categoryIds) {
+        return categoryService.reorderCategories(categoryIds);
+    }
+
     @PutMapping("/{id}")
     public Category updateCategory(@PathVariable Long id, @RequestBody Category category) {
         return categoryService.updateCategory(id, category);

@@ -7,6 +7,7 @@ import com.citucss.POS.repository.CategoryRepository;
 import com.citucss.POS.repository.OrderItemRepository;
 import com.citucss.POS.repository.ProductRepository;
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,19 @@ public class ProductService {
         this.orderItemRepository = orderItemRepository;
     }
 
+    private static final Comparator<Product> PRODUCT_ORDER = Comparator
+        .comparing(
+            (Product product) -> product.getCategory() == null
+                ? null
+                : product.getCategory().getSortOrder(),
+            Comparator.nullsLast(Integer::compareTo)
+        )
+        .thenComparing(
+            product -> product.getCategory() == null ? "" : product.getCategory().getName(),
+            String.CASE_INSENSITIVE_ORDER
+        )
+        .thenComparing(Product::getName, String.CASE_INSENSITIVE_ORDER);
+
     public List<Product> getAllProducts(String search, Long categoryId) {
         if (search != null && !search.isBlank()) {
             String query = search.trim();
@@ -37,14 +51,19 @@ public class ProductService {
             if (categoryId != null) {
                 return matched.stream()
                     .filter(p -> p.getCategory() != null && categoryId.equals(p.getCategory().getId()))
+                    .sorted(PRODUCT_ORDER)
                     .toList();
             }
-            return matched;
+            return matched.stream().sorted(PRODUCT_ORDER).toList();
         }
         if (categoryId != null) {
-            return productRepository.findByCategoryIdOrderByNameAsc(categoryId);
+            return productRepository.findByCategoryIdOrderByNameAsc(categoryId).stream()
+                .sorted(PRODUCT_ORDER)
+                .toList();
         }
-        return productRepository.findAllByOrderByNameAsc();
+        return productRepository.findAll().stream()
+            .sorted(PRODUCT_ORDER)
+            .toList();
     }
 
     public Product getProductById(Long id) {
@@ -156,6 +175,16 @@ public class ProductService {
             request.getLargeAddon() != null && request.getLargeAddon().compareTo(BigDecimal.ZERO) >= 0
                 ? request.getLargeAddon()
                 : BigDecimal.valueOf(30)
+        );
+        product.setHotPrice(
+            request.getHotPrice() != null && request.getHotPrice().compareTo(BigDecimal.ZERO) >= 0
+                ? request.getHotPrice()
+                : null
+        );
+        product.setIcedPrice(
+            request.getIcedPrice() != null && request.getIcedPrice().compareTo(BigDecimal.ZERO) >= 0
+                ? request.getIcedPrice()
+                : null
         );
         product.setCategory(category);
     }

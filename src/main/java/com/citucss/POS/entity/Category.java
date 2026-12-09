@@ -24,6 +24,9 @@ public class Category {
     @Column(name = "category_type", length = 20)
     private String categoryType;
 
+    @Column(name = "sort_order")
+    private Integer sortOrder;
+
     public Category() {
     }
 
@@ -62,5 +65,13 @@ public class Category {
 
     public void setCategoryType(String categoryType) {
         this.categoryType = categoryType;
+    }
+
+    public Integer getSortOrder() {
+        return sortOrder;
+    }
+
+    public void setSortOrder(Integer sortOrder) {
+        this.sortOrder = sortOrder;
     }
 }
