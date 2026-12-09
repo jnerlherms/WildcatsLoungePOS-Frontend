@@ -115,9 +115,9 @@ const isStockTrackedProduct = (product) =>
 const isAddonProduct = (product) =>
   product?.category?.categoryType === "ADDON";
 
-const buildPayload = (data, categories) => {
+const buildPayload = (data, categories, forceAddon = false) => {
   const isPastry = isPastryCategory(data.categoryId, categories);
-  const isAddon = isAddonCategory(data.categoryId, categories);
+  const isAddon = forceAddon || isAddonCategory(data.categoryId, categories);
   const customizable = data.customizable && !isPastry && !isAddon;
   const stockTracked = isStockTrackedCategory(data.categoryId, categories);
   const temperatureOptions = (data.temperatureOptions || []).filter(
@@ -138,6 +138,7 @@ const buildPayload = (data, categories) => {
     stock: stockTracked ? Number(data.stock) : 999999,
     categoryId: data.categoryId ? Number(data.categoryId) : null,
     active: data.active,
+    addon: isAddon,
     customizable,
     sizeOption: customizable && data.sizeOption !== false,
     // Temperature is configured separately from size/sweetness drink options.
@@ -621,7 +622,8 @@ export default function ProductManager({ products, categories, onRefresh }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const isPastry = isPastryCategory(formData.categoryId, categories);
-    const isAddon = isAddonCategory(formData.categoryId, categories);
+    const isAddon =
+      addMode === "addon" || isAddonCategory(formData.categoryId, categories);
     if (!isPastry && !isAddon && !(formData.temperatureOptions || []).length) {
       setError("Select at least one temperature option (Hot or Iced).");
       return;
@@ -640,7 +642,9 @@ export default function ProductManager({ products, categories, onRefresh }) {
     setSaving(true);
     setError("");
     try {
-      await posApi.createProduct(buildPayload(formData, categories));
+      await posApi.createProduct(
+        buildPayload(formData, categories, addMode === "addon")
+      );
       closeAdd();
       await onRefresh();
     } catch (err) {
@@ -688,12 +692,6 @@ export default function ProductManager({ products, categories, onRefresh }) {
 
   const openAdd = (mode = "product") => {
     const addonCategory = categories.find((c) => c.categoryType === "ADDON");
-    if (mode === "addon" && !addonCategory) {
-      setError(
-        "Create a category with type Add-on first, then add your add-on product."
-      );
-      return;
-    }
     setEditingId(null);
     setAddMode(mode);
     setFormData({
@@ -824,12 +822,12 @@ export default function ProductManager({ products, categories, onRefresh }) {
   const addonProducts = sortProducts(products.filter(isAddonProduct));
   const regularProducts = sortProducts(products.filter((p) => !isAddonProduct(p)));
 
-  const renderProductRows = (rows, colSpan) => {
+  const renderProductRows = (rows, colSpan, { showCategory = true, emptyLabel = "No products found." } = {}) => {
     if (rows.length === 0) {
       return (
         <tr>
           <td colSpan={colSpan} className="center muted">
-            No products found.
+            {emptyLabel}
           </td>
         </tr>
       );
@@ -838,7 +836,9 @@ export default function ProductManager({ products, categories, onRefresh }) {
       <tr key={product.id}>
         <td>{product.sku || "—"}</td>
         <td>{product.name}</td>
-        <td>{product.category?.name || "Uncategorized"}</td>
+        {showCategory && (
+          <td>{product.category?.name || "Uncategorized"}</td>
+        )}
         <td>₱{Number(product.price).toFixed(2)}</td>
         <td>
           {product.customizable ? (
@@ -949,7 +949,6 @@ export default function ProductManager({ products, categories, onRefresh }) {
               <tr>
                 <th>SKU</th>
                 <th>Name</th>
-                <th>Category</th>
                 <th>Price</th>
                 <th>Type</th>
                 <th>Stock</th>
@@ -957,16 +956,20 @@ export default function ProductManager({ products, categories, onRefresh }) {
                 <th>Actions</th>
               </tr>
             </thead>
-            <tbody>{renderProductRows(addonProducts, 8)}</tbody>
+            <tbody>
+              {renderProductRows(addonProducts, 7, {
+                showCategory: false,
+                emptyLabel: "No add-ons yet.",
+              })}
+            </tbody>
           </table>
         </div>
       </section>
 
       {showCategoryOrder && (
-        <div className="modal-backdrop" onClick={closeCategoryOrder}>
+        <div className="modal-backdrop">
           <div
             className="modal modal-compact"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
               <h3>Category Order</h3>

@@ -20,6 +20,7 @@ public class ProductRequest {
     private BigDecimal hotPrice;
     private BigDecimal icedPrice;
     private Long categoryId;
+    private Boolean addon;
 
     public String getSku() {
         return sku;
@@ -155,5 +156,13 @@ public class ProductRequest {
 
     public void setCategoryId(Long categoryId) {
         this.categoryId = categoryId;
+    }
+
+    public Boolean getAddon() {
+        return addon;
+    }
+
+    public void setAddon(Boolean addon) {
+        this.addon = addon;
     }
 }

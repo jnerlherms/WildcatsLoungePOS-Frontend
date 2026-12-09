@@ -45,7 +45,14 @@ public class CategoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Category already exists: " + name);
         });
         category.setName(name);
-        category.setCategoryType(normalizeType(category.getCategoryType()));
+        String type = normalizeType(category.getCategoryType());
+        if ("ADDON".equals(type)) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "The Add-on category is created automatically when you add an add-on product."
+            );
+        }
+        category.setCategoryType(type);
         int nextOrder = categoryRepository.findAll().stream()
             .map(Category::getSortOrder)
             .filter(order -> order != null)
@@ -65,7 +72,18 @@ public class CategoryService {
         });
         existing.setName(name);
         existing.setDescription(updated.getDescription());
-        existing.setCategoryType(normalizeType(updated.getCategoryType()));
+        if ("ADDON".equalsIgnoreCase(existing.getCategoryType())) {
+            existing.setCategoryType("ADDON");
+        } else {
+            String type = normalizeType(updated.getCategoryType());
+            if ("ADDON".equals(type)) {
+                throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "The Add-on category is created automatically when you add an add-on product."
+                );
+            }
+            existing.setCategoryType(type);
+        }
         return categoryRepository.save(existing);
     }
 
@@ -97,6 +115,12 @@ public class CategoryService {
     @Transactional
     public void deleteCategory(Long id) {
         Category existing = getCategoryById(id);
+        if ("ADDON".equalsIgnoreCase(existing.getCategoryType())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "The Add-on category is managed automatically and is removed when the last add-on is deleted."
+            );
+        }
         // Unlink products before deleting so foreign key constraints do not fail
         List<Product> linkedProducts = productRepository.findByCategoryIdOrderByNameAsc(id);
         for (Product product : linkedProducts) {

@@ -27,7 +27,6 @@ function CategoryFields({ data, onChange }) {
           options={[
             { value: "DRINK", label: "Drink" },
             { value: "PASTRY", label: "Pastry" },
-            { value: "ADDON", label: "Add-on" },
           ]}
         />
       </div>
@@ -197,23 +196,29 @@ export default function CategoryManager({ categories, onRefresh }) {
                     <td>{cat.description || "—"}</td>
                     <td className="actions-cell">
                       <div className="actions-cell-inner">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => startEdit(cat)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => {
-                            setError("");
-                            setDeleteTarget(cat);
-                          }}
-                        >
-                          Delete
-                        </button>
+                        {cat.categoryType === "ADDON" ? (
+                          <span className="muted">Auto-managed</span>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => startEdit(cat)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => {
+                                setError("");
+                                setDeleteTarget(cat);
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -225,8 +230,8 @@ export default function CategoryManager({ categories, onRefresh }) {
       </section>
 
       {adding && (
-        <div className="modal-backdrop" onClick={closeAdd}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop">
+          <div className="modal">
             <div className="modal-header">
               <h3>Add Category</h3>
               <button
@@ -300,8 +305,8 @@ export default function CategoryManager({ categories, onRefresh }) {
       )}
 
       {editingId && (
-        <div className="modal-backdrop" onClick={closeEdit}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop">
+          <div className="modal">
             <div className="modal-header">
               <h3>Edit Category</h3>
               <button

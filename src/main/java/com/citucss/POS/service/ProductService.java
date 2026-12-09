@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -71,18 +72,27 @@ public class ProductService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found: " + id));
     }
 
+    @Transactional
     public Product createProduct(ProductRequest request) {
         Product product = new Product();
         applyRequest(product, request, null);
-        return productRepository.save(product);
+        Product saved = productRepository.save(product);
+        productRepository.flush();
+        cleanupEmptyAddonCategories();
+        return saved;
     }
 
+    @Transactional
     public Product updateProduct(Long id, ProductRequest request) {
         Product existing = getProductById(id);
         applyRequest(existing, request, id);
-        return productRepository.save(existing);
+        Product saved = productRepository.save(existing);
+        productRepository.flush();
+        cleanupEmptyAddonCategories();
+        return saved;
     }
 
+    @Transactional
     public void deleteProduct(Long id) {
         Product existing = getProductById(id);
         if (orderItemRepository.existsByProductId(id)) {
@@ -92,6 +102,38 @@ public class ProductService {
             );
         }
         productRepository.delete(existing);
+        productRepository.flush();
+        cleanupEmptyAddonCategories();
+    }
+
+    private Category getOrCreateAddonCategory() {
+        List<Category> categories = categoryRepository.findAll();
+        for (Category category : categories) {
+            if ("ADDON".equalsIgnoreCase(category.getCategoryType())) {
+                return category;
+            }
+        }
+        Category addon = new Category();
+        addon.setName("Add-ons");
+        addon.setCategoryType("ADDON");
+        int nextOrder = categories.stream()
+            .map(Category::getSortOrder)
+            .filter(order -> order != null)
+            .max(Integer::compareTo)
+            .orElse(-1) + 1;
+        addon.setSortOrder(nextOrder);
+        return categoryRepository.save(addon);
+    }
+
+    private void cleanupEmptyAddonCategories() {
+        for (Category category : categoryRepository.findAll()) {
+            if (
+                "ADDON".equalsIgnoreCase(category.getCategoryType()) &&
+                productRepository.findByCategoryIdOrderByNameAsc(category.getId()).isEmpty()
+            ) {
+                categoryRepository.delete(category);
+            }
+        }
     }
 
     private void applyRequest(Product product, ProductRequest request, Long currentId) {
@@ -112,7 +154,9 @@ public class ProductService {
         }
 
         Category category = null;
-        if (request.getCategoryId() != null) {
+        if (Boolean.TRUE.equals(request.getAddon())) {
+            category = getOrCreateAddonCategory();
+        } else if (request.getCategoryId() != null) {
             category = categoryRepository.findById(request.getCategoryId())
                 .orElseThrow(() -> new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
