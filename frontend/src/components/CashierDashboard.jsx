@@ -583,6 +583,7 @@ export default function CashierDashboard({
   orderDashboard,
   onRefresh,
   loading = false,
+  preferences,
   subTab,
   onSubTabChange,
   onOpenAttendance,
@@ -973,6 +974,7 @@ export default function CashierDashboard({
             products={products}
             categories={categories}
             onRefresh={onRefresh}
+            preferences={preferences}
             initialStaff1={staff1}
             initialStaffOnDuty={staffOnDuty}
             initialCashierOvertime={cashierOvertime}

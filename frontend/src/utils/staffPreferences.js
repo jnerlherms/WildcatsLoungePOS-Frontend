@@ -1,18 +1,14 @@
-// Per-device staff preferences for the Walk-in Order screen, persisted in
-// localStorage alongside the other terminal preferences.
+// Staff preferences are stored on the staff user account (backend) so they
+// follow the account across devices. A per-staff localStorage cache is kept so
+// the UI can render immediately and still work while offline.
 
-const WALKIN_KEYS = {
-  quickCash: "pos_walkin_quick_cash",
-  categoryDividers: "pos_walkin_category_dividers",
-  categoryOrder: "pos_walkin_category_order",
-  gridAlign: "pos_walkin_grid_align",
-};
-
-export const DEFAULT_WALKIN_PREFERENCES = {
+export const DEFAULT_STAFF_PREFERENCES = {
   quickCash: true,
   categoryDividers: false,
   categoryOrder: "manager",
   gridAlign: "left",
+  soundEnabled: true,
+  compactView: false,
 };
 
 export const CATEGORY_ORDER_OPTIONS = [
@@ -35,6 +31,7 @@ export const CATEGORY_TYPE_LABELS = {
 };
 
 const CATEGORY_ORDERS = ["manager", "DRINK", "PASTRY", "ADDON"];
+const CACHE_PREFIX = "pos_staff_preferences_";
 
 // Backend defaults unknown/blank category types to DRINK.
 export function normalizeCategoryType(value) {
@@ -42,43 +39,37 @@ export function normalizeCategoryType(value) {
   return type === "PASTRY" || type === "ADDON" ? type : "DRINK";
 }
 
-export function readWalkinPreferences() {
+export function normalizeStaffPreferences(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  return {
+    quickCash: source.quickCash !== false,
+    categoryDividers: source.categoryDividers === true,
+    categoryOrder: CATEGORY_ORDERS.includes(source.categoryOrder)
+      ? source.categoryOrder
+      : DEFAULT_STAFF_PREFERENCES.categoryOrder,
+    gridAlign: source.gridAlign === "right" ? "right" : "left",
+    soundEnabled: source.soundEnabled !== false,
+    compactView: source.compactView === true,
+  };
+}
+
+export function readCachedStaffPreferences(staffId) {
   try {
-    const storedOrder = localStorage.getItem(WALKIN_KEYS.categoryOrder);
-    const storedAlign = localStorage.getItem(WALKIN_KEYS.gridAlign);
-    return {
-      quickCash: localStorage.getItem(WALKIN_KEYS.quickCash) !== "false",
-      categoryDividers:
-        localStorage.getItem(WALKIN_KEYS.categoryDividers) === "true",
-      categoryOrder: CATEGORY_ORDERS.includes(storedOrder)
-        ? storedOrder
-        : DEFAULT_WALKIN_PREFERENCES.categoryOrder,
-      gridAlign: storedAlign === "right" ? "right" : "left",
-    };
+    if (staffId == null) return { ...DEFAULT_STAFF_PREFERENCES };
+    const raw = localStorage.getItem(`${CACHE_PREFIX}${staffId}`);
+    if (!raw) return { ...DEFAULT_STAFF_PREFERENCES };
+    return normalizeStaffPreferences(JSON.parse(raw));
   } catch {
-    return { ...DEFAULT_WALKIN_PREFERENCES };
+    return { ...DEFAULT_STAFF_PREFERENCES };
   }
 }
 
-export function saveWalkinPreferences(preferences) {
+export function cacheStaffPreferences(staffId, preferences) {
   try {
+    if (staffId == null) return;
     localStorage.setItem(
-      WALKIN_KEYS.quickCash,
-      String(Boolean(preferences.quickCash))
-    );
-    localStorage.setItem(
-      WALKIN_KEYS.categoryDividers,
-      String(Boolean(preferences.categoryDividers))
-    );
-    localStorage.setItem(
-      WALKIN_KEYS.categoryOrder,
-      CATEGORY_ORDERS.includes(preferences.categoryOrder)
-        ? preferences.categoryOrder
-        : DEFAULT_WALKIN_PREFERENCES.categoryOrder
-    );
-    localStorage.setItem(
-      WALKIN_KEYS.gridAlign,
-      preferences.gridAlign === "right" ? "right" : "left"
+      `${CACHE_PREFIX}${staffId}`,
+      JSON.stringify(normalizeStaffPreferences(preferences))
     );
   } catch {
     // Ignore storage failures (private mode / quota).

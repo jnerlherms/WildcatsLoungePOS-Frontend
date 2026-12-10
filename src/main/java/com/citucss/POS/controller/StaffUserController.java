@@ -3,10 +3,13 @@ package com.citucss.POS.controller;
 import java.util.List;
 import java.util.Map;
 import com.citucss.POS.dto.StaffSessionResponse;
+import com.citucss.POS.dto.StaffPreferenceRequest;
+import com.citucss.POS.dto.StaffPreferenceResponse;
 import com.citucss.POS.dto.StaffUserLoginRequest;
 import com.citucss.POS.dto.StaffUserResponse;
 import com.citucss.POS.exception.RateLimitException;
 import com.citucss.POS.service.RateLimitService;
+import com.citucss.POS.service.StaffPreferenceService;
 import com.citucss.POS.service.StaffSessionService;
 import com.citucss.POS.service.StaffUserService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,15 +32,18 @@ import org.springframework.web.server.ResponseStatusException;
 public class StaffUserController {
     private final StaffUserService staffUserService;
     private final StaffSessionService staffSessionService;
+    private final StaffPreferenceService staffPreferenceService;
     private final RateLimitService rateLimitService;
 
     public StaffUserController(
         StaffUserService staffUserService,
         StaffSessionService staffSessionService,
+        StaffPreferenceService staffPreferenceService,
         RateLimitService rateLimitService
     ) {
         this.staffUserService = staffUserService;
         this.staffSessionService = staffSessionService;
+        this.staffPreferenceService = staffPreferenceService;
         this.rateLimitService = rateLimitService;
     }
 
@@ -55,6 +61,23 @@ public class StaffUserController {
         @RequestHeader(value = StaffSessionService.TOKEN_HEADER, required = false) String authorization
     ) {
         return staffSessionService.validate(authorization);
+    }
+
+    @GetMapping("/preferences")
+    public StaffPreferenceResponse getPreferences(
+        @RequestHeader(value = StaffSessionService.TOKEN_HEADER, required = false) String authorization
+    ) {
+        StaffSessionResponse session = staffSessionService.validate(authorization);
+        return staffPreferenceService.get(session.getId());
+    }
+
+    @PutMapping("/preferences")
+    public StaffPreferenceResponse updatePreferences(
+        @RequestHeader(value = StaffSessionService.TOKEN_HEADER, required = false) String authorization,
+        @RequestBody StaffPreferenceRequest request
+    ) {
+        StaffSessionResponse session = staffSessionService.validate(authorization);
+        return staffPreferenceService.update(session.getId(), request);
     }
 
     @PostMapping("/change-pin")

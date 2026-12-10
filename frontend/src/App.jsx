@@ -10,6 +10,12 @@ import ManagerDashboard from "./components/ManagerDashboard";
 import MenuQrPanel from "./components/MenuQrPanel";
 import StaffSchedule from "./components/StaffSchedule";
 import SettingsPanel from "./components/SettingsPanel";
+import {
+  DEFAULT_STAFF_PREFERENCES,
+  cacheStaffPreferences,
+  normalizeStaffPreferences,
+  readCachedStaffPreferences,
+} from "./utils/staffPreferences";
 import Toast, { ToastContainer } from "./components/Toast";
 
 const OPERATION_VIEWS = [
@@ -158,6 +164,9 @@ export default function App() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
+  const [staffPreferences, setStaffPreferences] = useState(
+    DEFAULT_STAFF_PREFERENCES
+  );
 
   // Menu session state for /menu. The QR itself is a static link; the server
   // opens or refreshes a short-lived menu session for the browser.
@@ -213,6 +222,44 @@ export default function App() {
       window.removeEventListener("pos-network-error", onNetworkError);
     };
   }, [showNetworkToast]);
+
+  useEffect(() => {
+    const staffId = staffSession?.id;
+    if (staffId == null) {
+      setStaffPreferences({ ...DEFAULT_STAFF_PREFERENCES });
+      return undefined;
+    }
+    // Render the cached preferences immediately, then refresh from the account.
+    setStaffPreferences(readCachedStaffPreferences(staffId));
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await posApi.getStaffPreferences();
+        if (cancelled) return;
+        const normalized = normalizeStaffPreferences(data);
+        setStaffPreferences(normalized);
+        cacheStaffPreferences(staffId, normalized);
+      } catch {
+        // Offline or unavailable: keep the cached/default preferences.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [staffSession?.id]);
+
+  const saveStaffPreferences = useCallback(
+    async (preferences) => {
+      const normalized = normalizeStaffPreferences(preferences);
+      const saved = normalizeStaffPreferences(
+        await posApi.updateStaffPreferences(normalized)
+      );
+      setStaffPreferences(saved);
+      cacheStaffPreferences(staffSession?.id, saved);
+      return saved;
+    },
+    [staffSession?.id]
+  );
 
   useEffect(() => {
     if (activeView === "menu") return;
@@ -948,7 +995,12 @@ export default function App() {
         ) : activeView === "schedule" ? (
           <StaffSchedule canEdit={false} />
         ) : activeView === "settings" ? (
-          <SettingsPanel staffSession={staffSession} onLogout={() => setShowLogoutConfirm(true)} />
+          <SettingsPanel
+            staffSession={staffSession}
+            preferences={staffPreferences}
+            onSavePreferences={saveStaffPreferences}
+            onLogout={() => setShowLogoutConfirm(true)}
+          />
         ) : activeView === "manager" ? (
           hasManagerAccess(staffSession) ? (
             <ManagerDashboard
@@ -1007,6 +1059,7 @@ export default function App() {
             orderDashboard={orderDashboard}
             onRefresh={loadAll}
             loading={loading}
+            preferences={staffPreferences}
             subTab={activeView === "walk-in" ? "walk-in" : cashierSubTab}
             onSubTabChange={handleCashierSubTabChange}
             onOpenAttendance={() =>

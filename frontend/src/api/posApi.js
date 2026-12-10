@@ -330,6 +330,12 @@ export const posApi = {
       body: JSON.stringify({ oldPin, newPin }),
     }),
   validateStaffSession: () => request("/staff-users/staff-session"),
+  getStaffPreferences: () => request("/staff-users/preferences"),
+  updateStaffPreferences: (payload) =>
+    request("/staff-users/preferences", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
   logoutStaffSession: () =>
     request("/staff-users/staff-logout", { method: "POST" }),
   // Customer Menu Sessions

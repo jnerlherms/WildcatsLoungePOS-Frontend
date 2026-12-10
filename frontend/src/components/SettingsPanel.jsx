@@ -1,27 +1,32 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { posApi } from "../api/posApi";
 import {
   CATEGORY_ORDER_OPTIONS,
   GRID_ALIGN_OPTIONS,
-  readWalkinPreferences,
-  saveWalkinPreferences,
+  normalizeStaffPreferences,
 } from "../utils/staffPreferences";
 import Toast, { ToastContainer } from "./Toast";
 
-export default function SettingsPanel({ staffSession, onLogout }) {
+export default function SettingsPanel({
+  staffSession,
+  preferences,
+  onSavePreferences,
+  onLogout,
+}) {
   const [oldPin, setOldPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [pinLoading, setPinLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
-  const [soundEnabled, setSoundEnabled] = useState(() => {
-    return localStorage.getItem("pos_sound_enabled") !== "false";
-  });
-  const [compactView, setCompactView] = useState(() => {
-    return localStorage.getItem("pos_compact_view") === "true";
-  });
-  const [walkinPrefs, setWalkinPrefs] = useState(() => readWalkinPreferences());
+  const [prefs, setPrefs] = useState(() =>
+    normalizeStaffPreferences(preferences)
+  );
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  useEffect(() => {
+    setPrefs(normalizeStaffPreferences(preferences));
+  }, [preferences]);
 
   const handlePinChange = async (e) => {
     e.preventDefault();
@@ -52,20 +57,23 @@ export default function SettingsPanel({ staffSession, onLogout }) {
     }
   };
 
-  const handleSavePreferences = (e) => {
-    e.preventDefault();
-    localStorage.setItem("pos_sound_enabled", String(soundEnabled));
-    localStorage.setItem("pos_compact_view", String(compactView));
-    setToast({ type: "success", message: "Preferences saved successfully!" });
-  };
+  const updatePref = (key, value) =>
+    setPrefs((prev) => ({ ...prev, [key]: value }));
 
-  const updateWalkinPref = (key, value) =>
-    setWalkinPrefs((prev) => ({ ...prev, [key]: value }));
-
-  const handleSaveWalkinPreferences = (e) => {
+  const handleSavePreferences = async (e) => {
     e.preventDefault();
-    saveWalkinPreferences(walkinPrefs);
-    setToast({ type: "success", message: "Walk-in preferences saved!" });
+    setSavingPrefs(true);
+    try {
+      await onSavePreferences(prefs);
+      setToast({ type: "success", message: "Preferences saved successfully!" });
+    } catch (err) {
+      setToast({
+        type: "error",
+        message: err.message || "Failed to save preferences.",
+      });
+    } finally {
+      setSavingPrefs(false);
+    }
   };
 
   return (
@@ -81,7 +89,7 @@ export default function SettingsPanel({ staffSession, onLogout }) {
       </ToastContainer>
       <div className="section-heading">
         <h2>Settings</h2>
-        <span className="muted">Manage your security PIN, notification preferences, and session info.</span>
+        <span className="muted">Manage your security PIN, preferences, and session info.</span>
       </div>
 
       {/* Change PIN Section */}
@@ -168,21 +176,19 @@ export default function SettingsPanel({ staffSession, onLogout }) {
         </form>
       </section>
 
-      {/* Preferences Section */}
+      {/* Staff Preferences Section */}
       <section className="panel" style={{ marginBottom: "1.5rem" }}>
-        <h3>Terminal & Notification Preferences</h3>
+        <h3>Staff Preferences</h3>
         <p className="muted" style={{ marginBottom: "1rem" }}>
-          Customize audio alerts and interface display options for this device.
+          Saved to your staff account, so they follow you to any device.
         </p>
-
-
 
         <form onSubmit={handleSavePreferences} className="stack-form">
           <label style={{ display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", marginBottom: "0.75rem" }}>
             <input
               type="checkbox"
-              checked={soundEnabled}
-              onChange={(e) => setSoundEnabled(e.target.checked)}
+              checked={prefs.soundEnabled}
+              onChange={(e) => updatePref("soundEnabled", e.target.checked)}
               style={{ width: "1.2rem", height: "1.2rem", accentColor: "var(--caramel)" }}
             />
             <div>
@@ -194,8 +200,8 @@ export default function SettingsPanel({ staffSession, onLogout }) {
           <label style={{ display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", marginBottom: "1rem" }}>
             <input
               type="checkbox"
-              checked={compactView}
-              onChange={(e) => setCompactView(e.target.checked)}
+              checked={prefs.compactView}
+              onChange={(e) => updatePref("compactView", e.target.checked)}
               style={{ width: "1.2rem", height: "1.2rem", accentColor: "var(--caramel)" }}
             />
             <div>
@@ -204,27 +210,13 @@ export default function SettingsPanel({ staffSession, onLogout }) {
             </div>
           </label>
 
-          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
-            <button type="submit" className="btn btn-secondary">
-              Save Preferences
-            </button>
-          </div>
-        </form>
-      </section>
+          <h4 style={{ margin: "0.5rem 0 0.75rem" }}>Walk-in Order</h4>
 
-      {/* Walk-in Order Preferences Section */}
-      <section className="panel" style={{ marginBottom: "1.5rem" }}>
-        <h3>Walk-in Order Preferences</h3>
-        <p className="muted" style={{ marginBottom: "1rem" }}>
-          Customize the Walk-in Order catalog and cart for this device.
-        </p>
-
-        <form onSubmit={handleSaveWalkinPreferences} className="stack-form">
           <label style={{ display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", marginBottom: "0.75rem" }}>
             <input
               type="checkbox"
-              checked={walkinPrefs.quickCash}
-              onChange={(e) => updateWalkinPref("quickCash", e.target.checked)}
+              checked={prefs.quickCash}
+              onChange={(e) => updatePref("quickCash", e.target.checked)}
               style={{ width: "1.2rem", height: "1.2rem", accentColor: "var(--caramel)" }}
             />
             <div>
@@ -236,8 +228,8 @@ export default function SettingsPanel({ staffSession, onLogout }) {
           <label style={{ display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", marginBottom: "0.75rem" }}>
             <input
               type="checkbox"
-              checked={walkinPrefs.categoryDividers}
-              onChange={(e) => updateWalkinPref("categoryDividers", e.target.checked)}
+              checked={prefs.categoryDividers}
+              onChange={(e) => updatePref("categoryDividers", e.target.checked)}
               style={{ width: "1.2rem", height: "1.2rem", accentColor: "var(--caramel)" }}
             />
             <div>
@@ -250,8 +242,8 @@ export default function SettingsPanel({ staffSession, onLogout }) {
             <span>Which Category Type Goes First</span>
             <select
               className="input"
-              value={walkinPrefs.categoryOrder}
-              onChange={(e) => updateWalkinPref("categoryOrder", e.target.value)}
+              value={prefs.categoryOrder}
+              onChange={(e) => updatePref("categoryOrder", e.target.value)}
             >
               {CATEGORY_ORDER_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -268,8 +260,8 @@ export default function SettingsPanel({ staffSession, onLogout }) {
             <span>Category &amp; Product Alignment</span>
             <select
               className="input"
-              value={walkinPrefs.gridAlign}
-              onChange={(e) => updateWalkinPref("gridAlign", e.target.value)}
+              value={prefs.gridAlign}
+              onChange={(e) => updatePref("gridAlign", e.target.value)}
             >
               {GRID_ALIGN_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -280,8 +272,8 @@ export default function SettingsPanel({ staffSession, onLogout }) {
           </div>
 
           <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
-            <button type="submit" className="btn btn-secondary">
-              Save Walk-in Preferences
+            <button type="submit" className="btn btn-secondary" disabled={savingPrefs}>
+              {savingPrefs ? "Saving..." : "Save Preferences"}
             </button>
           </div>
         </form>

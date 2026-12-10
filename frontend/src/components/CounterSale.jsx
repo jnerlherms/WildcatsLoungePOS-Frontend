@@ -4,8 +4,8 @@ import { subscribeToServerEvents } from "../api/serverEvents";
 import { groupProductsByCategory } from "../utils/productGroups";
 import {
   CATEGORY_TYPE_LABELS,
+  DEFAULT_STAFF_PREFERENCES,
   normalizeCategoryType,
-  readWalkinPreferences,
 } from "../utils/staffPreferences";
 import {
   formatStaffOnDuty,
@@ -128,6 +128,7 @@ export default function CounterSale({
   lunchStaffConfirmed = false,
   onLunchStaffNameChange = () => {},
   onConfirmLunchStaff = () => {},
+  preferences = DEFAULT_STAFF_PREFERENCES,
 }) {
   const [staff1, setStaff1] = useState(initialStaff1);
   const [staffOnDuty, setStaffOnDuty] = useState(initialStaffOnDuty);
@@ -145,7 +146,7 @@ export default function CounterSale({
   const [customerName, setCustomerName] = useState("");
   const [orderType, setOrderType] = useState("DINE_IN");
   const [now, setNow] = useState(Date.now());
-  const [walkinPrefs] = useState(() => readWalkinPreferences());
+  const walkinPrefs = preferences;
 
   const [customizingProduct, setCustomizingProduct] = useState(null);
   const [selectedSize, setSelectedSize] = useState(null);
