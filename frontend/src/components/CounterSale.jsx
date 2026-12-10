@@ -111,14 +111,6 @@ const requiresBarista = (product) => {
   );
 };
 
-const getInitials = (name = "") =>
-  name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0].toUpperCase())
-    .join("") || "☕";
-
 export default function CounterSale({
   products,
   categories,
@@ -565,19 +557,8 @@ export default function CounterSale({
                         {inSaleQty > 0 && (
                           <span className="cart-qty-pill">{inSaleQty} in sale</span>
                         )}
-                        <div className="product-meta">
-                          <div className="product-thumb">{getInitials(product.name)}</div>
-                          <span className="badge">
-                            {product.category?.name || "Menu"}
-                          </span>
-                        </div>
                         <div>
                           <h3 className="product-name">{product.name}</h3>
-                          <span className="sku">
-                            {requiresBarista(product)
-                              ? "Goes to Order Queue"
-                              : "Ready immediately"}
-                          </span>
                         </div>
                         <div className="product-footer">
                           <span className="price">{formatMoney(product.price)}</span>

@@ -522,14 +522,6 @@ export default function CustomerMenu({
     0
   );
 
-  const getInitials = (name = "") =>
-    name
-      .split(" ")
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0].toUpperCase())
-      .join("") || "☕";
-
   const handleSubmitOrder = (e) => {
     e.preventDefault();
     if (!customerName.trim()) {
@@ -914,19 +906,8 @@ export default function CustomerMenu({
                       {inCartQty > 0 && (
                         <span className="cart-qty-pill">{inCartQty} in order</span>
                       )}
-                      <div className="product-meta">
-                        <div className="product-thumb">
-                          {getInitials(product.name)}
-                        </div>
-                        <span className="badge">
-                          {product.category?.name || "Menu"}
-                        </span>
-                      </div>
                       <div>
                         <h3 className="product-name">{product.name}</h3>
-                        {(product.customizable || getTemperatureOptions(product).length > 0) && !outOfStock && (
-                          <span className="sku">Sizes &amp; options available</span>
-                        )}
                       </div>
                       <div className="product-footer">
                         <span className="price">{formatMoney(product.price)}</span>
