@@ -940,6 +940,9 @@ export default function CashierDashboard({
             products={products}
             categories={categories}
             onRefresh={onRefresh}
+            initialStaff1={staff1}
+            initialStaffOnDuty={staffOnDuty}
+            initialCashierOvertime={cashierOvertime}
             lunchStaffName={lunchStaffName}
             lunchStaffNames={lunchStaffNames}
             lunchStaffConfirmed={lunchStaffConfirmed}

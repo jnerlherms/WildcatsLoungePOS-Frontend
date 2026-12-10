@@ -115,15 +115,18 @@ export default function CounterSale({
   products,
   categories,
   onRefresh,
+  initialStaff1 = "",
+  initialStaffOnDuty = "",
+  initialCashierOvertime = false,
   lunchStaffName = "",
   lunchStaffNames = [],
   lunchStaffConfirmed = false,
   onLunchStaffNameChange = () => {},
   onConfirmLunchStaff = () => {},
 }) {
-  const [staff1, setStaff1] = useState("");
-  const [staffOnDuty, setStaffOnDuty] = useState("");
-  const [cashierOvertime, setCashierOvertime] = useState(false);
+  const [staff1, setStaff1] = useState(initialStaff1);
+  const [staffOnDuty, setStaffOnDuty] = useState(initialStaffOnDuty);
+  const [cashierOvertime, setCashierOvertime] = useState(initialCashierOvertime);
   const [cart, setCart] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState("CASH"); // CASH | ONLINE
   const [cashAmount, setCashAmount] = useState("");
