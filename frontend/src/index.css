@@ -1893,10 +1893,6 @@ textarea.input {
   border: 1px solid #fde68a;
 }
 
-.alert.banner {
-  margin: 1rem 1.75rem 0;
-}
-
 .app-notification-container {
   position: fixed;
   top: 1.25rem;

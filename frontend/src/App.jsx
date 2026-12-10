@@ -10,6 +10,7 @@ import ManagerDashboard from "./components/ManagerDashboard";
 import MenuQrPanel from "./components/MenuQrPanel";
 import StaffSchedule from "./components/StaffSchedule";
 import SettingsPanel from "./components/SettingsPanel";
+import Toast, { ToastContainer } from "./components/Toast";
 
 const OPERATION_VIEWS = [
   { id: "cashier", path: "/cashier", label: "Cashier Dashboard" },
@@ -135,6 +136,9 @@ export default function App() {
   const [pendingVoidCount, setPendingVoidCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState("");
+  const [networkToast, setNetworkToast] = useState(null);
+  const networkToastId = useRef(0);
+  const lastNetworkToastRef = useRef({ message: "", at: 0 });
   const [seeding, setSeeding] = useState(false);
   const [staffSession, setStaffSession] = useState(() => {
     try {
@@ -167,6 +171,48 @@ export default function App() {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  const showNetworkToast = useCallback((message, success = false) => {
+    if (!message) return;
+    const now = Date.now();
+    if (
+      !success &&
+      lastNetworkToastRef.current.message === message &&
+      now - lastNetworkToastRef.current.at < 4000
+    ) {
+      return;
+    }
+    if (!success) {
+      lastNetworkToastRef.current = { message, at: now };
+    }
+    networkToastId.current += 1;
+    setNetworkToast({ key: networkToastId.current, message, success });
+  }, []);
+
+  useEffect(() => {
+    const offlineMessage =
+      "Network Connection Failed. Please check your connection.";
+    const onOffline = () => showNetworkToast(offlineMessage);
+    const onOnline = () => {
+      lastNetworkToastRef.current = { message: "", at: 0 };
+      showNetworkToast("Connection restored.", true);
+    };
+    const onNetworkError = (event) => {
+      showNetworkToast(event?.detail?.message || offlineMessage);
+    };
+
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pos-network-error", onNetworkError);
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      onOffline();
+    }
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("pos-network-error", onNetworkError);
+    };
+  }, [showNetworkToast]);
 
   useEffect(() => {
     if (activeView === "menu") return;
@@ -591,6 +637,9 @@ export default function App() {
       return;
     }
     if (!staffSession?.token) return;
+    // Navigating while offline must not attempt session validation; a failed
+    // transport call is not proof that the session was invalidated.
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
     let cancelled = false;
     (async () => {
       try {
@@ -640,6 +689,16 @@ export default function App() {
             </div>
           </div>
         </header>
+        {networkToast && (
+          <ToastContainer>
+            <Toast
+              key={networkToast.key}
+              message={networkToast.message}
+              success={networkToast.success}
+              onClose={() => setNetworkToast(null)}
+            />
+          </ToastContainer>
+        )}
         <div className="status-tracker-wrap">
           <section className="panel qr-lock-card">
             <span className="badge info">STAFF ACCESS</span>
@@ -695,8 +754,15 @@ export default function App() {
         </header>
       )}
 
-      {connectionError && (
-        <div className="alert error banner">{connectionError}</div>
+      {networkToast && (
+        <ToastContainer>
+          <Toast
+            key={networkToast.key}
+            message={networkToast.message}
+            success={networkToast.success}
+            onClose={() => setNetworkToast(null)}
+          />
+        </ToastContainer>
       )}
 
       <div className={`app-body${!isCustomerMenu ? " staff-layout" : ""}${!isCustomerMenu && !sidebarOpen ? " sidebar-hidden" : ""}`}>
@@ -821,6 +887,9 @@ export default function App() {
         )}
 
         <main className="main-content">
+        {connectionError && (
+          <div className="alert error">{connectionError}</div>
+        )}
         {isCustomerMenu ? (
           qrStatus === "checking" ? (
             <div className="status-tracker-wrap">

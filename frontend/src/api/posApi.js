@@ -72,6 +72,12 @@ async function request(path, options = {}) {
   } catch (err) {
     const msg = String(err?.message || "");
     if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(msg)) {
+      const message = "Network Connection Failed. Please check your connection.";
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("pos-network-error", { detail: { message, path } })
+        );
+      }
       const networkError = new Error(
         "Cannot connect to server. Please check your network connection."
       );
