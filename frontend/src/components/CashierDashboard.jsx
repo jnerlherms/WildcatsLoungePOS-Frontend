@@ -584,6 +584,7 @@ export default function CashierDashboard({
   onRefresh,
   subTab,
   onSubTabChange,
+  onOpenAttendance,
 }) {
   const [cleanupNotice, setCleanupNotice] = useState("");
   const [cleaningUp, setCleaningUp] = useState(false);
@@ -902,18 +903,50 @@ export default function CashierDashboard({
         </section>
       )}
 
-      {subTab === "walk-in" && (
-        <CounterSale
-          products={products}
-          categories={categories}
-          onRefresh={onRefresh}
-          lunchStaffName={lunchStaffName}
-          lunchStaffNames={lunchStaffNames}
-          lunchStaffConfirmed={lunchStaffConfirmed}
-          onLunchStaffNameChange={handleLunchStaffNameChange}
-          onConfirmLunchStaff={handleConfirmLunchStaff}
-        />
+      {subTab === "walk-in" && staffLoading && (
+        <div className="status-tracker-wrap">
+          <section className="panel qr-lock-card">
+            <span className="menu-loading-spinner" aria-hidden="true" />
+            <h2>Checking Staff On Duty...</h2>
+            <p className="muted">Please wait a moment.</p>
+          </section>
+        </div>
       )}
+
+      {subTab === "walk-in" && !staffLoading && !staff1 && !needsLunchStaffName && (
+        <div className="status-tracker-wrap">
+          <section className="panel qr-lock-card">
+            <span className="badge warning">WALK-IN ORDER</span>
+            <h2>No Staff Timed In</h2>
+            <p className="muted">
+              A staff member must be timed in before walk-in orders can be
+              taken.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={onOpenAttendance}
+            >
+              Go to Time In / Out
+            </button>
+          </section>
+        </div>
+      )}
+
+      {subTab === "walk-in" &&
+        !staffLoading &&
+        (staff1 || needsLunchStaffName) && (
+          <CounterSale
+            products={products}
+            categories={categories}
+            onRefresh={onRefresh}
+            lunchStaffName={lunchStaffName}
+            lunchStaffNames={lunchStaffNames}
+            lunchStaffConfirmed={lunchStaffConfirmed}
+            onLunchStaffNameChange={handleLunchStaffNameChange}
+            onConfirmLunchStaff={handleConfirmLunchStaff}
+          />
+        )}
 
       {subTab === "summary" && <SalesSummaryPanel canPickDate={false} />}
 

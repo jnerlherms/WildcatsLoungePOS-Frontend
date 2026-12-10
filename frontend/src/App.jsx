@@ -932,6 +932,13 @@ export default function App() {
             onRefresh={loadAll}
             subTab={activeView === "walk-in" ? "walk-in" : cashierSubTab}
             onSubTabChange={handleCashierSubTabChange}
+            onOpenAttendance={() =>
+              navigateStaffView({
+                id: "attendance",
+                path: "/time",
+                label: "Time In / Out",
+              })
+            }
           />
         )}
         </main>
