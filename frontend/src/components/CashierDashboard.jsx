@@ -748,24 +748,26 @@ export default function CashierDashboard({
         </ToastContainer>
       )}
 
-      <div className="kpi-grid">
-        <div className="kpi-card highlight">
-          <span className="kpi-label">Awaiting Payment</span>
-          <span className="kpi-value">{pendingOrders.length}</span>
+      {subTab !== "walk-in" && (
+        <div className="kpi-grid">
+          <div className="kpi-card highlight">
+            <span className="kpi-label">Awaiting Payment</span>
+            <span className="kpi-value">{pendingOrders.length}</span>
+          </div>
+          <div className="kpi-card">
+            <span className="kpi-label">In Order Queue</span>
+            <span className="kpi-value">{paidOrders.length}</span>
+          </div>
+          <div className="kpi-card">
+            <span className="kpi-label">Completed Orders</span>
+            <span className="kpi-value">{completedCount}</span>
+          </div>
+          <div className="kpi-card">
+            <span className="kpi-label">Collected Sales</span>
+            <span className="kpi-value">{formatMoney(totalSales)}</span>
+          </div>
         </div>
-        <div className="kpi-card">
-          <span className="kpi-label">In Order Queue</span>
-          <span className="kpi-value">{paidOrders.length}</span>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Completed Orders</span>
-          <span className="kpi-value">{completedCount}</span>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Collected Sales</span>
-          <span className="kpi-value">{formatMoney(totalSales)}</span>
-        </div>
-      </div>
+      )}
 
       {subTab !== "walk-in" && (
         <div className="subnav">

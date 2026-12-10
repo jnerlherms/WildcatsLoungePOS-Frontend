@@ -24,9 +24,6 @@ const loadClientId = () => {
   }
 };
 
-const loadQrToken = () =>
-  new URLSearchParams(window.location.search).get("qr") || "";
-
 const getSizeOptions = (product) => {
   if (!product?.customizable || product.sizeOption === false) return [];
   if (product.sizeOptionsJson) {
@@ -227,7 +224,6 @@ export default function CustomerMenu({
   seeding,
 }) {
   const [clientId] = useState(loadClientId);
-  const [qrToken] = useState(loadQrToken);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -544,7 +540,6 @@ export default function CustomerMenu({
       const created = await posApi.createOrder({
         customerName: customerName.trim(),
         clientId,
-        qrToken,
         paymentMethod,
         orderType,
         items: cart.map((item) => ({

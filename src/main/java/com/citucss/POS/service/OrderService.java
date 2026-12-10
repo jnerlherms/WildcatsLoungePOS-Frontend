@@ -40,6 +40,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -55,6 +57,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class OrderService {
 
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
     private static final DateTimeFormatter ORDER_NUM_TIME = DateTimeFormatter.ofPattern("yyddMM-HHmmss");
     private static final LocalTime LUNCH_START = LocalTime.of(12, 0);
     private static final LocalTime LUNCH_END = LocalTime.of(13, 0);
@@ -71,7 +74,7 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final StaffShiftRepository staffShiftRepository;
-    private final QrAccessService qrAccessService;
+    private final MenuSessionService menuSessionService;
     private final Path receiptsDir;
     private final String supabaseUrl;
     private final String supabaseServiceKey;
@@ -105,7 +108,7 @@ public class OrderService {
         OrderRepository orderRepository,
         ProductRepository productRepository,
         StaffShiftRepository staffShiftRepository,
-        QrAccessService qrAccessService,
+        MenuSessionService menuSessionService,
         @Value("${app.upload.dir:uploads}") String uploadDir,
         @Value("${app.supabase.url:}") String supabaseUrl,
         @Value("${app.supabase.service-key:}") String supabaseServiceKey,
@@ -118,7 +121,7 @@ public class OrderService {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.staffShiftRepository = staffShiftRepository;
-        this.qrAccessService = qrAccessService;
+        this.menuSessionService = menuSessionService;
         this.receiptsDir = Paths.get(uploadDir).toAbsolutePath().normalize().resolve("receipts");
         this.supabaseUrl = trimTrailingSlash(supabaseUrl);
         this.supabaseServiceKey = supabaseServiceKey == null ? "" : supabaseServiceKey.trim();
@@ -164,11 +167,12 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderResponse createOrder(OrderRequest request) {
-        if (!qrAccessService.verifyToken(request.getQrToken())) {
+    public OrderResponse createOrder(OrderRequest request, String menuSessionId) {
+        if (!menuSessionService.isValid(menuSessionId)) {
+            log.warn("Rejected online order: missing or expired menu session");
             throw new ResponseStatusException(
                 HttpStatus.FORBIDDEN,
-                "Invalid QR code. Please scan the in-store QR code again."
+                "Menu session expired. Please reopen the menu from the QR code."
             );
         }
         if (request.getCustomerName() == null || request.getCustomerName().isBlank()) {
@@ -202,12 +206,14 @@ public class OrderService {
             clientId,
             now.minusSeconds(orderCooldownSeconds)
         )) {
+            log.warn("Rejected online order: client cooldown active");
             throw new ResponseStatusException(
                 HttpStatus.TOO_MANY_REQUESTS,
                 "Please wait a moment before placing another order."
             );
         }
         if (orderRepository.countByStatusAndClientId("PENDING_PAYMENT", clientId) >= maxActiveOrdersPerClient) {
+            log.warn("Rejected online order: client active-order limit reached");
             throw new ResponseStatusException(
                 HttpStatus.TOO_MANY_REQUESTS,
                 "You already have active orders. Please wait for payment or expiration before ordering again."
@@ -217,6 +223,7 @@ public class OrderService {
             "PENDING_PAYMENT",
             customerName
         ) >= maxActiveOrdersPerName) {
+            log.warn("Rejected online order: name active-order limit reached");
             throw new ResponseStatusException(
                 HttpStatus.TOO_MANY_REQUESTS,
                 "Too many active orders for this name. Please wait before ordering again."
@@ -224,10 +231,18 @@ public class OrderService {
         }
 
         Map<Long, Product> loadedProducts = validateAndReserveStock(request.getItems());
-        return saveCustomerOrder(
+        OrderResponse created = saveCustomerOrder(
             request.getItems(), loadedProducts, customerName, clientId, paymentMethod, orderType,
             "PENDING_PAYMENT", now
         );
+        log.info(
+            "Created online order {} (total={}, payment={}, type={})",
+            created.getOrderNumber(),
+            created.getTotalAmount(),
+            paymentMethod,
+            orderType
+        );
+        return created;
     }
 
     private OrderResponse saveCustomerOrder(

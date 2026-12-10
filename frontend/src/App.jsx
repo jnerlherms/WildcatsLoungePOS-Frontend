@@ -155,7 +155,8 @@ export default function App() {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
 
-  // QR verification state for /menu
+  // Menu session state for /menu. The QR itself is a static link; the server
+  // opens or refreshes a short-lived menu session for the browser.
   const [qrStatus, setQrStatus] = useState("checking"); // "checking" | "valid" | "invalid"
 
   useEffect(() => {
@@ -378,20 +379,21 @@ export default function App() {
   useEffect(() => {
     if (activeView !== "menu") return;
     let cancelled = false;
-    const token = new URLSearchParams(window.location.search).get("qr");
-
-    if (!token) {
-      setQrStatus("invalid");
-      return;
-    }
 
     setQrStatus("checking");
     posApi
-      .verifyQrToken(token)
+      .openMenuSession()
       .then((res) => {
-        if (!cancelled) {
-          setQrStatus(res?.valid ? "valid" : "invalid");
+        if (cancelled) return;
+        if (!res?.sessionId) {
+          setQrStatus("invalid");
+          return;
         }
+        // Drop the legacy ?qr= token from old links; it is no longer needed.
+        if (new URLSearchParams(window.location.search).has("qr")) {
+          window.history.replaceState({}, "", "/menu");
+        }
+        setQrStatus("valid");
       })
       .catch(() => {
         if (!cancelled) {
@@ -830,12 +832,12 @@ export default function App() {
                 <div className="qr-lock-icon" aria-hidden="true">
                   
               </div>
-                <span className="badge warning">QR ACCESS ONLY</span>
-                <h2>Scan the Cafe QR Code to Order</h2>
+                <span className="badge warning">MENU SESSION</span>
+                <h2>Menu is Temporarily Unavailable</h2>
                 <p className="muted">
-                  The customer menu can only be accessed by scanning the QR code
-                  displayed inside the cafe. Please scan the store QR code with
-                  your phone camera to open the menu.
+                  We could not start a menu session. Please scan the cafe QR
+                  code again. If the problem continues, ask a staff member for
+                  help.
                 </p>
               </section>
             </div>

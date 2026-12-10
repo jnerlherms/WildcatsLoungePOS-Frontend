@@ -13,6 +13,26 @@ function readSessionToken() {
   }
 }
 
+const MENU_SESSION_KEY = "pos_menu_session";
+
+function readMenuSession() {
+  try {
+    return sessionStorage.getItem(MENU_SESSION_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function storeMenuSession(sessionId) {
+  try {
+    if (sessionId) {
+      sessionStorage.setItem(MENU_SESSION_KEY, sessionId);
+    } else {
+      sessionStorage.removeItem(MENU_SESSION_KEY);
+    }
+  } catch {}
+}
+
 function isAuthPath(path) {
   return path.includes("/staff-users/login")
     || path.includes("/staff-users/staff-session");
@@ -34,6 +54,13 @@ async function request(path, options = {}) {
 
   if (authToken && !headers.Authorization) {
     headers.Authorization = `Bearer ${authToken}`;
+  }
+
+  if (isCustomerMenuPage() && !headers["X-Menu-Session"]) {
+    const menuSession = readMenuSession();
+    if (menuSession) {
+      headers["X-Menu-Session"] = menuSession;
+    }
   }
 
   let response;
@@ -291,10 +318,12 @@ export const posApi = {
   validateStaffSession: () => request("/staff-users/staff-session"),
   logoutStaffSession: () =>
     request("/staff-users/staff-logout", { method: "POST" }),
-  // QR Menu Access
-  getQrToken: () => request("/qr"),
-  verifyQrToken: (token) =>
-    request(`/qr/verify?token=${encodeURIComponent(token || "")}`),
-  regenerateQrToken: () => request("/qr/regenerate", { method: "POST" }),
+  // Customer Menu Sessions
+  openMenuSession: async () => {
+    const res = await request("/menu-session", { method: "POST" });
+    if (res?.sessionId) storeMenuSession(res.sessionId);
+    return res;
+  },
+  getMenuSession: () => request("/menu-session"),
 };
 

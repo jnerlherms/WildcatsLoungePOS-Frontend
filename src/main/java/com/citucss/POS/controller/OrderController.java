@@ -7,6 +7,7 @@ import com.citucss.POS.dto.OrderRequest;
 import com.citucss.POS.dto.OrderResponse;
 import com.citucss.POS.dto.SalesSummaryResponse;
 import com.citucss.POS.service.OrderService;
+import com.citucss.POS.service.MenuSessionService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -72,8 +74,11 @@ public class OrderController {
     }
 
     @PostMapping
-    public ResponseEntity<OrderResponse> createOrder(@RequestBody OrderRequest request) {
-        OrderResponse created = orderService.createOrder(request);
+    public ResponseEntity<OrderResponse> createOrder(
+        @RequestBody OrderRequest request,
+        @RequestHeader(value = MenuSessionService.HEADER, required = false) String menuSessionId
+    ) {
+        OrderResponse created = orderService.createOrder(request, menuSessionId);
         SseController.broadcast("orders-updated", created);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
