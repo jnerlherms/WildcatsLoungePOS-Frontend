@@ -72,7 +72,11 @@ async function request(path, options = {}) {
   } catch (err) {
     const msg = String(err?.message || "");
     if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(msg)) {
-      throw new Error("Cannot connect to server. Please check your network connection.");
+      const networkError = new Error(
+        "Cannot connect to server. Please check your network connection."
+      );
+      networkError.isNetworkError = true;
+      throw networkError;
     }
     throw err;
   }
@@ -89,7 +93,11 @@ async function request(path, options = {}) {
   const data = text ? JSON.parse(text) : null;
 
   if (!response.ok) {
-    throw new Error(data?.message || `Request failed (${response.status})`);
+    const error = new Error(
+      data?.message || `Request failed (${response.status})`
+    );
+    error.status = response.status;
+    throw error;
   }
 
   return data;

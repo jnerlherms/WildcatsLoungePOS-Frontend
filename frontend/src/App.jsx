@@ -599,12 +599,15 @@ export default function App() {
           localStorage.setItem(STAFF_SESSION_KEY, JSON.stringify(valid));
           setStaffSession((prev) => ({ ...(prev || {}), ...valid }));
         }
-      } catch {
+      } catch (err) {
         if (cancelled) return;
+        // A dropped connection must not log the user out. Only an explicit
+        // 401 means the session was invalidated or has expired.
+        if (err?.status !== 401) return;
         localStorage.removeItem(STAFF_SESSION_KEY);
         setStaffSession(null);
         setLoginPin("");
-        setLoginError("This account was logged in on another device. Please log in again.");
+        setLoginError(err.message || "Session expired. Please log in again.");
       }
     })();
     return () => { cancelled = true; };
