@@ -411,8 +411,8 @@ h3,
 
 .product-card {
   text-align: left;
-  background: var(--order-highlight);
-  border: 1px solid #c4c9d0;
+  background: #fdf4e7;
+  border: 1px solid var(--border-strong);
   border-radius: 14px;
   padding: 1rem;
   cursor: pointer;
@@ -427,19 +427,19 @@ h3,
 
 .product-card:hover:not(:disabled) {
   border-color: var(--caramel);
-  background: #bfc5cd;
+  background: #fbe8cf;
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
 }
 
 .product-card.in-cart {
   border-color: var(--caramel);
-  background: #a8aeb8;
-  box-shadow: 0 0 0 2px rgba(180, 83, 9, 0.14);
+  background: #f8dcb4;
+  box-shadow: 0 0 0 2px rgba(180, 83, 9, 0.18);
 }
 
 .product-card.out-of-stock {
-  background: #fffafa;
+  background: #fff5f5;
   border: 1.5px solid #ef4444;
   box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.12);
   cursor: not-allowed;
@@ -2008,6 +2008,27 @@ textarea.input {
   font-size: 1.5rem;
 }
 
+.menu-loading-spinner {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid var(--caramel-soft);
+  border-top-color: var(--caramel);
+  animation: menu-spin 0.8s linear infinite;
+}
+
+@keyframes menu-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-loading-spinner {
+    animation-duration: 1.8s;
+  }
+}
+
 /* Barista */
 .barista-wrap {
   display: flex;
@@ -2441,6 +2462,11 @@ textarea.input {
   gap: 0.75rem;
   flex-wrap: wrap;
   margin-bottom: 0.9rem;
+}
+
+.counter-toolbar > .alert {
+  align-self: center;
+  margin-bottom: 0;
 }
 
 .counter-toolbar-actions {
@@ -3108,6 +3134,41 @@ textarea.input {
   align-self: stretch;
   justify-content: flex-start;
   text-align: left;
+  position: relative;
+  isolation: isolate;
+  transition: background 0.25s ease, color 0.25s ease, transform 0.12s;
+}
+
+.side-nav .nav-tab::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+  box-shadow: 0 3px 10px rgba(217, 119, 6, 0.35);
+  opacity: 0;
+  transform: scale(0.94);
+  transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.side-nav .nav-tab.active {
+  background: transparent;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.side-nav .nav-tab.active::after {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-nav .nav-tab,
+  .side-nav .nav-tab::after {
+    transition: none;
+  }
 }
 
 .side-nav-label {
@@ -3204,6 +3265,32 @@ textarea.input {
 
 .sidebar .btn-ghost:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.2);
+}
+
+.sidebar .sidebar-settings-btn {
+  background: var(--caramel-soft);
+  color: var(--espresso);
+  border: 1px solid #f5d38b;
+  box-shadow: 0 2px 8px rgba(254, 243, 199, 0.12);
+}
+
+.sidebar .sidebar-settings-btn:hover:not(:disabled),
+.sidebar .sidebar-settings-btn.active {
+  background: #fde8ad;
+  color: var(--espresso);
+  border-color: #fcd34d;
+}
+
+.sidebar .sidebar-logout-btn {
+  background: var(--crimson);
+  color: #ffffff;
+  border: 1px solid #991b1b;
+  box-shadow: 0 4px 12px rgba(185, 28, 28, 0.28);
+}
+
+.sidebar .sidebar-logout-btn:hover:not(:disabled) {
+  background: #991b1b;
+  color: #ffffff;
 }
 
 .sidebar-header {

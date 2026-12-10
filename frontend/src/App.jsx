@@ -767,7 +767,7 @@ export default function App() {
               <div style={{ display: "flex", gap: "0.4rem", width: "100%", marginTop: "0.25rem" }}>
                 <button
                   type="button"
-                  className={`btn btn-ghost btn-sm${activeView === "settings" ? " active" : ""}`}
+                  className={`btn btn-sm sidebar-settings-btn${activeView === "settings" ? " active" : ""}`}
                   style={{ flex: 1, textAlign: "center" }}
                   onClick={() => navigateStaffView({ id: "settings", path: "/settings", label: "Settings" })}
                 >
@@ -775,7 +775,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  className="btn btn-sm sidebar-logout-btn"
                   style={{ flex: 1, textAlign: "center" }}
                   onClick={() => setShowLogoutConfirm(true)}
                 >
@@ -836,6 +836,20 @@ export default function App() {
                   The customer menu can only be accessed by scanning the QR code
                   displayed inside the cafe. Please scan the store QR code with
                   your phone camera to open the menu.
+                </p>
+              </section>
+            </div>
+          ) : loading ? (
+            <div className="status-tracker-wrap">
+              <section
+                className="panel qr-lock-card menu-loading-card"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="menu-loading-spinner" aria-hidden="true" />
+                <h2>Loading Menu...</h2>
+                <p className="muted">
+                  Getting the latest products ready for you.
                 </p>
               </section>
             </div>
