@@ -3378,6 +3378,11 @@ textarea.input {
 }
 
 .app-body.staff-layout .main-content {
+  padding-top: 1.75rem;
+}
+
+/* Leave room for the floating sidebar toggle when the sidebar is hidden. */
+.app-body.staff-layout.sidebar-hidden .main-content {
   padding-top: 3.75rem;
 }
 
