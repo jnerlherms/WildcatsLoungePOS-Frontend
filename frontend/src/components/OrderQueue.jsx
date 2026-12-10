@@ -131,6 +131,7 @@ export default function OrderQueue({ orders, onRefresh }) {
   const canPrepare = Boolean(staff2) || lunchBreak;
   const isHeld = (order) => isOrderHeldForLunch(order, now);
   const selectedHeld = selectedOrder ? isHeld(selectedOrder) : false;
+  const showSkeleton = loading || staffLoading;
 
   const handleNotify = async (id) => {
     if (!canPrepare) {
@@ -182,8 +183,11 @@ export default function OrderQueue({ orders, onRefresh }) {
       <div className="staff-field staff-field-standalone">
         <div className="field">
           <span>Staff/s on Duty</span>
-          {staffLoading ? (
-            <div className="input skeleton-block" style={{ minHeight: "42px", width: "100%" }} />
+          {showSkeleton ? (
+            <div
+              className="input skeleton-block"
+              style={{ minHeight: "42px", width: "100%" }}
+            />
           ) : (
             <div
               className={`input staff-status${
@@ -218,8 +222,8 @@ export default function OrderQueue({ orders, onRefresh }) {
           </span>
         </div>
 
-        {loading ? (
-          <div className="barista-grid">
+        {showSkeleton ? (
+          <div className="barista-grid" aria-busy="true">
             {[1, 2, 3].map((i) => (
               <article key={i} className="panel barista-card skeleton-block" style={{ minHeight: "220px" }} />
             ))}

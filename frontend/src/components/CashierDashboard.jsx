@@ -582,6 +582,7 @@ export default function CashierDashboard({
   orders,
   orderDashboard,
   onRefresh,
+  loading = false,
   subTab,
   onSubTabChange,
   onOpenAttendance,
@@ -593,12 +594,19 @@ export default function CashierDashboard({
   const [cashierOvertime, setCashierOvertime] = useState(false);
   const [cashierCover, setCashierCover] = useState(false);
   const [staffLoading, setStaffLoading] = useState(true);
+  const [initialOrdersDone, setInitialOrdersDone] = useState(!loading);
   const [lunchStaffName, setLunchStaffName] = useState("");
   const [lunchStaffNames, setLunchStaffNames] = useState([]);
   const [lunchStaffConfirmed, setLunchStaffConfirmed] = useState(false);
   const [staffNameNoticeDismissed, setStaffNameNoticeDismissed] = useState(true);
   const [now, setNow] = useState(Date.now());
   const [orderRefreshToken, setOrderRefreshToken] = useState(0);
+
+  useEffect(() => {
+    if (!loading) setInitialOrdersDone(true);
+  }, [loading]);
+
+  const dashboardLoading = staffLoading || !initialOrdersDone;
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
@@ -749,26 +757,37 @@ export default function CashierDashboard({
         </ToastContainer>
       )}
 
-      {subTab !== "walk-in" && (
-        <div className="kpi-grid">
-          <div className="kpi-card highlight">
-            <span className="kpi-label">Awaiting Payment</span>
-            <span className="kpi-value">{pendingOrders.length}</span>
+      {subTab !== "walk-in" &&
+        (dashboardLoading ? (
+          <div className="kpi-grid" aria-busy="true">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="kpi-card skeleton-block"
+                style={{ minHeight: "110px" }}
+              />
+            ))}
           </div>
-          <div className="kpi-card">
-            <span className="kpi-label">In Order Queue</span>
-            <span className="kpi-value">{paidOrders.length}</span>
+        ) : (
+          <div className="kpi-grid">
+            <div className="kpi-card highlight">
+              <span className="kpi-label">Awaiting Payment</span>
+              <span className="kpi-value">{pendingOrders.length}</span>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-label">In Order Queue</span>
+              <span className="kpi-value">{paidOrders.length}</span>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-label">Completed Orders</span>
+              <span className="kpi-value">{completedCount}</span>
+            </div>
+            <div className="kpi-card">
+              <span className="kpi-label">Collected Sales</span>
+              <span className="kpi-value">{formatMoney(totalSales)}</span>
+            </div>
           </div>
-          <div className="kpi-card">
-            <span className="kpi-label">Completed Orders</span>
-            <span className="kpi-value">{completedCount}</span>
-          </div>
-          <div className="kpi-card">
-            <span className="kpi-label">Collected Sales</span>
-            <span className="kpi-value">{formatMoney(totalSales)}</span>
-          </div>
-        </div>
-      )}
+        ))}
 
       {subTab !== "walk-in" && (
         <div className="subnav">
@@ -802,7 +821,15 @@ export default function CashierDashboard({
       {subTab === "counter" && (
         <section>
           <div className="counter-toolbar">
-            {needsLunchStaffName ? (
+            {dashboardLoading ? (
+              <div className="field staff-field">
+                <span>Staff/s on Duty</span>
+                <div
+                  className="input skeleton-block"
+                  style={{ minHeight: "42px", width: "100%" }}
+                />
+              </div>
+            ) : needsLunchStaffName ? (
               <div className="lunch-staff-group">
                 <div className="lunch-staff-row">
                   <label className="field staff-field">
@@ -837,29 +864,25 @@ export default function CashierDashboard({
             ) : (
               <div className="field staff-field">
                 <span>Staff/s on Duty</span>
-                {staffLoading ? (
-                  <div className="input skeleton-block" style={{ minHeight: "42px", width: "100%" }} />
-                ) : (
-                  <div
-                    className={`input staff-status${
-                      staffOnDuty
-                        ? cashierOvertime
-                          ? " overtime"
-                          : cashierCover
-                            ? " cover"
-                            : " active"
-                        : " inactive"
-                    }`}
-                  >
-                    {staffOnDuty
+                <div
+                  className={`input staff-status${
+                    staffOnDuty
                       ? cashierOvertime
-                        ? `${staffOnDuty} - Overtime`
+                        ? " overtime"
                         : cashierCover
-                          ? `${staffOnDuty} - Cover Shift`
-                          : staffOnDuty
-                      : "No Staff Timed In"}
-                  </div>
-                )}
+                          ? " cover"
+                          : " active"
+                      : " inactive"
+                  }`}
+                >
+                  {staffOnDuty
+                    ? cashierOvertime
+                      ? `${staffOnDuty} - Overtime`
+                      : cashierCover
+                        ? `${staffOnDuty} - Cover Shift`
+                        : staffOnDuty
+                    : "No Staff Timed In"}
+                </div>
               </div>
             )}
             <div className="counter-toolbar-actions">
@@ -880,7 +903,17 @@ export default function CashierDashboard({
 
           {cleanupNotice && <div className="alert info">{cleanupNotice}</div>}
 
-          {pendingOrders.length === 0 ? (
+          {dashboardLoading ? (
+            <div className="pending-grid" aria-busy="true">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="panel skeleton-block"
+                  style={{ minHeight: "220px" }}
+                />
+              ))}
+            </div>
+          ) : pendingOrders.length === 0 ? (
             <div className="panel empty-state">
               <p>No orders waiting for payment right now.</p>
               <p className="muted">

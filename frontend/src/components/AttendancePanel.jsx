@@ -515,7 +515,57 @@ export default function AttendancePanel() {
         <span className="muted">{today}</span>
       </div>
 
-      {records.length === 0 ? (
+      {loading ? (
+        <div className="table-wrap" aria-busy="true">
+          <table className="data-table attendance-today-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Time In</th>
+                <th>Time Out</th>
+                <th>Duration</th>
+                <th>Coverage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[1, 2, 3].map((i) => (
+                <tr key={i}>
+                  <td>
+                    <div
+                      className="skeleton-block"
+                      style={{ width: "100px", height: "20px" }}
+                    />
+                  </td>
+                  <td>
+                    <div
+                      className="skeleton-block"
+                      style={{ width: "50px", height: "20px" }}
+                    />
+                  </td>
+                  <td>
+                    <div
+                      className="skeleton-block"
+                      style={{ width: "50px", height: "20px" }}
+                    />
+                  </td>
+                  <td>
+                    <div
+                      className="skeleton-block"
+                      style={{ width: "60px", height: "20px" }}
+                    />
+                  </td>
+                  <td>
+                    <div
+                      className="skeleton-block"
+                      style={{ width: "70px", height: "20px" }}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : records.length === 0 ? (
         <div className="empty-state panel">
           <p>No time in records for today yet.</p>
         </div>

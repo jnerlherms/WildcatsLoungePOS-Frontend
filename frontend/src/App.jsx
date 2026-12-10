@@ -930,6 +930,7 @@ export default function App() {
             orders={orders}
             orderDashboard={orderDashboard}
             onRefresh={loadAll}
+            loading={loading}
             subTab={activeView === "walk-in" ? "walk-in" : cashierSubTab}
             onSubTabChange={handleCashierSubTabChange}
             onOpenAttendance={() =>
