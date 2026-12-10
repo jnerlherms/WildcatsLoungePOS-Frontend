@@ -538,6 +538,21 @@ h3,
   top: 84px;
 }
 
+/* Walk-in right rail: staff field sits above the cart panel. */
+.counter-sale-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  align-self: start;
+  position: sticky;
+  top: 84px;
+}
+
+.counter-sale-side .cart-panel {
+  position: static;
+  top: auto;
+}
+
 .cart-header {
   display: flex;
   justify-content: space-between;
@@ -2387,6 +2402,11 @@ textarea.input {
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
+  }
+
+  .counter-sale-side {
+    position: static;
+    width: 100%;
   }
 
   .callout-box,

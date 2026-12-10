@@ -437,66 +437,6 @@ export default function CounterSale({
 
   return (
     <div className="dashboard-wrap">
-      <div className="counter-toolbar">
-        {needsLunchStaffName ? (
-          <div className="lunch-staff-group">
-            <div className="lunch-staff-row">
-              <label className="field staff-field">
-                <span>Staff/s on Duty (Lunch Break)</span>
-                <input
-                  className="input"
-                  list="counter-lunch-staff-names"
-                  placeholder="Staff name"
-                  value={lunchStaffName}
-                  onChange={(e) => onLunchStaffNameChange(e.target.value)}
-                />
-                <datalist id="counter-lunch-staff-names">
-                  {lunchStaffNames.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-              </label>
-              <button
-                type="button"
-                className={`btn ${
-                  lunchStaffConfirmed ? "btn-success" : "btn-primary"
-                }`}
-                onClick={onConfirmLunchStaff}
-                disabled={!lunchStaffName.trim() || lunchStaffConfirmed}
-              >
-                {lunchStaffConfirmed ? "Confirmed" : "Confirm"}
-              </button>
-            </div>
-            <div className="alert info">
-              Enter the staff handling this sale and press Confirm. Drinks start
-              preparing at 1:00 PM.
-            </div>
-          </div>
-        ) : (
-          <div className="field staff-field">
-            <span>Staff/s on Duty</span>
-            <div
-              className={`input staff-status${
-                staffOnDuty
-                  ? cashierOvertime
-                    ? " overtime"
-                    : " active"
-                  : " inactive"
-              }`}
-            >
-              {staffOnDuty
-                ? cashierOvertime
-                  ? `${staffOnDuty} — Overtime`
-                  : staffOnDuty
-                : "No Staff Timed In"}
-            </div>
-          </div>
-        )}
-        {!needsLunchStaffName && !canSell && (
-          <div className="alert error">A cashier must be timed in to sell.</div>
-        )}
-      </div>
-
       <div className="pos-layout">
         <section className="panel catalog-panel">
           <div className="toolbar">
@@ -581,253 +521,313 @@ export default function CounterSale({
           )}
         </section>
 
-        <aside className="panel cart-panel">
-          <div className="cart-header">
-            <h2>Walk-in Order</h2>
-            {cart.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setCart([])}
-              >
-                Clear
-              </button>
-            )}
-          </div>
-
-          {error && <div className="alert error">{error}</div>}
-          {notice && (
-            <div className="counter-sale-notice" role="status" key={notice}>
-              <div className="notice-content">
-                <span>{notice}</span>
+        <div className="counter-sale-side">
+          {needsLunchStaffName ? (
+            <div className="lunch-staff-group">
+              <div className="lunch-staff-row">
+                <label className="field staff-field">
+                  <span>Staff/s on Duty (Lunch Break)</span>
+                  <input
+                    className="input"
+                    list="counter-lunch-staff-names"
+                    placeholder="Staff name"
+                    value={lunchStaffName}
+                    onChange={(e) => onLunchStaffNameChange(e.target.value)}
+                  />
+                  <datalist id="counter-lunch-staff-names">
+                    {lunchStaffNames.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </label>
                 <button
                   type="button"
-                  className="notice-close"
-                  onClick={() => setNotice("")}
-                  aria-label="Dismiss notification"
+                  className={`btn ${
+                    lunchStaffConfirmed ? "btn-success" : "btn-primary"
+                  }`}
+                  onClick={onConfirmLunchStaff}
+                  disabled={!lunchStaffName.trim() || lunchStaffConfirmed}
                 >
-                  ×
+                  {lunchStaffConfirmed ? "Confirmed" : "Confirm"}
                 </button>
               </div>
-              <div className="notice-life">
-                <span />
+              <div className="alert info">
+                Enter the staff handling this sale and press Confirm. Drinks
+                start preparing at 1:00 PM.
+              </div>
+            </div>
+          ) : (
+            <div className="field staff-field">
+              <span>Staff/s on Duty</span>
+              <div
+                className={`input staff-status${
+                  staffOnDuty
+                    ? cashierOvertime
+                      ? " overtime"
+                      : " active"
+                    : " inactive"
+                }`}
+              >
+                {staffOnDuty
+                  ? cashierOvertime
+                    ? `${staffOnDuty} — Overtime`
+                    : staffOnDuty
+                  : "No Staff Timed In"}
               </div>
             </div>
           )}
+          {!needsLunchStaffName && !canSell && (
+            <div className="alert error">A cashier must be timed in to sell.</div>
+          )}
 
-          <div className="cart-items">
-            {cart.length === 0 ? (
-              <p className="muted center">Tap items to add them here.</p>
-            ) : (
-              cart.map((item) => (
-                <div key={item.lineKey || item.product.id} className="cart-row">
-                  <div className="cart-row-info">
-                    <strong>{item.product.name}</strong>
-                    {(item.size || item.options) && (
-                      <span className="muted" style={{ fontSize: "0.8rem" }}>
-                        {[item.size, item.options].filter(Boolean).join(" • ")}
-                      </span>
-                    )}
-                    <span className="muted">
-                      {formatMoney(item.unitPrice || item.product.price)} × {item.quantity}
-                    </span>
-                  </div>
-                  <div className="cart-row-actions">
-                    <div className="cart-row-actions-left">
-                      <button
-                        type="button"
-                        className="qty-btn"
-                        onClick={() => changeQuantity(item.lineKey, -1)}
-                      >
-                        −
-                      </button>
-                      <span className="qty-value">{item.quantity}</span>
-                      <button
-                        type="button"
-                        className="qty-btn"
-                        onClick={() => changeQuantity(item.lineKey, 1)}
-                      >
-                        +
-                      </button>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                      <span className="line-total">
-                        {formatMoney((item.unitPrice || item.product.price) * item.quantity)}
-                      </span>
-                      <button
-                        type="button"
-                        className="remove-btn"
-                        onClick={() => changeQuantity(item.lineKey, -item.quantity)}
-                        title="Remove item"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  </div>
+          <aside className="panel cart-panel">
+            <div className="cart-header">
+              <h2>Walk-in Order</h2>
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setCart([])}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {error && <div className="alert error">{error}</div>}
+            {notice && (
+              <div className="counter-sale-notice" role="status" key={notice}>
+                <div className="notice-content">
+                  <span>{notice}</span>
+                  <button
+                    type="button"
+                    className="notice-close"
+                    onClick={() => setNotice("")}
+                    aria-label="Dismiss notification"
+                  >
+                    ×
+                  </button>
                 </div>
-              ))
-            )}
-          </div>
-
-          <div className="checkout-box">
-            {cart.length > 0 && (
-              <div className="counter-sale-route-summary">
-                {hasPastry && (
-                  <span className="counter-sale-route ready">Ready Now</span>
-                )}
-                {hasDrink && (
-                  <span className="counter-sale-route barista">Order Queue</span>
-                )}
+                <div className="notice-life">
+                  <span />
+                </div>
               </div>
             )}
 
-            <div className="summary-row total">
-              <span>Total</span>
-              <span>{formatMoney(total)}</span>
+            <div className="cart-items">
+              {cart.length === 0 ? (
+                <p className="muted center">Tap items to add them here.</p>
+              ) : (
+                cart.map((item) => (
+                  <div key={item.lineKey || item.product.id} className="cart-row">
+                    <div className="cart-row-info">
+                      <strong>{item.product.name}</strong>
+                      {(item.size || item.options) && (
+                        <span className="muted" style={{ fontSize: "0.8rem" }}>
+                          {[item.size, item.options].filter(Boolean).join(" • ")}
+                        </span>
+                      )}
+                      <span className="muted">
+                        {formatMoney(item.unitPrice || item.product.price)} × {item.quantity}
+                      </span>
+                    </div>
+                    <div className="cart-row-actions">
+                      <div className="cart-row-actions-left">
+                        <button
+                          type="button"
+                          className="qty-btn"
+                          onClick={() => changeQuantity(item.lineKey, -1)}
+                        >
+                          −
+                        </button>
+                        <span className="qty-value">{item.quantity}</span>
+                        <button
+                          type="button"
+                          className="qty-btn"
+                          onClick={() => changeQuantity(item.lineKey, 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                        <span className="line-total">
+                          {formatMoney((item.unitPrice || item.product.price) * item.quantity)}
+                        </span>
+                        <button
+                          type="button"
+                          className="remove-btn"
+                          onClick={() => changeQuantity(item.lineKey, -item.quantity)}
+                          title="Remove item"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
 
-            <label className="field">
-              <span>Order Type</span>
-              <select
-                className="input"
-                value={orderType}
-                onChange={(event) => setOrderType(event.target.value)}
-              >
-                <option value="DINE_IN">Dine In</option>
-                <option value="TAKE_OUT">Take Out</option>
-              </select>
-            </label>
+            <div className="checkout-box">
+              {cart.length > 0 && (
+                <div className="counter-sale-route-summary">
+                  {hasPastry && (
+                    <span className="counter-sale-route ready">Ready Now</span>
+                  )}
+                  {hasDrink && (
+                    <span className="counter-sale-route barista">Order Queue</span>
+                  )}
+                </div>
+              )}
 
-            {hasDrink && (
+              <div className="summary-row total">
+                <span>Total</span>
+                <span>{formatMoney(total)}</span>
+              </div>
+
               <label className="field">
-                <span>Customer Name (for Barista callout)</span>
-                <input
-                  type="text"
+                <span>Order Type</span>
+                <select
                   className="input"
-                  placeholder="e.g. Maria"
-                  value={customerName}
-                  onChange={(event) => setCustomerName(event.target.value)}
-                  required
-                />
+                  value={orderType}
+                  onChange={(event) => setOrderType(event.target.value)}
+                >
+                  <option value="DINE_IN">Dine In</option>
+                  <option value="TAKE_OUT">Take Out</option>
+                </select>
               </label>
-            )}
 
-            <label className="field">
-              <span>Payment Method</span>
-              <select
-                className="input"
-                value={paymentMethod}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setPaymentMethod(next);
-                  setError("");
-                  if (next === "ONLINE") {
-                    setCashAmount("");
-                  } else {
-                    if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
-                    setReceiptFile(null);
-                    setReceiptPreviewUrl("");
-                  }
-                }}
-              >
-                <option value="CASH">Cash</option>
-                <option value="ONLINE">QR / GCash</option>
-              </select>
-            </label>
-
-            {paymentMethod === "CASH" ? (
-              <>
+              {hasDrink && (
                 <label className="field">
-                  <span>Amount Received</span>
+                  <span>Customer Name (for Barista callout)</span>
                   <input
-                    type="number"
-                    min="0"
-                    step="0.01"
+                    type="text"
                     className="input"
-                    placeholder={total.toFixed(2)}
-                    value={cashAmount}
-                    onChange={(event) => setCashAmount(event.target.value)}
+                    placeholder="e.g. Maria"
+                    value={customerName}
+                    onChange={(event) => setCustomerName(event.target.value)}
+                    required
                   />
                 </label>
+              )}
 
-                <div className="quick-cash-row">
-                  <button
-                    type="button"
-                    className="pill"
-                    onClick={() => setCashAmount(total.toFixed(2))}
-                  >
-                    Exact
-                  </button>
-                  {[100, 200, 500, 1000].map((bill) => (
+              <label className="field">
+                <span>Payment Method</span>
+                <select
+                  className="input"
+                  value={paymentMethod}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setPaymentMethod(next);
+                    setError("");
+                    if (next === "ONLINE") {
+                      setCashAmount("");
+                    } else {
+                      if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
+                      setReceiptFile(null);
+                      setReceiptPreviewUrl("");
+                    }
+                  }}
+                >
+                  <option value="CASH">Cash</option>
+                  <option value="ONLINE">QR / GCash</option>
+                </select>
+              </label>
+
+              {paymentMethod === "CASH" ? (
+                <>
+                  <label className="field">
+                    <span>Amount Received</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className="input"
+                      placeholder={total.toFixed(2)}
+                      value={cashAmount}
+                      onChange={(event) => setCashAmount(event.target.value)}
+                    />
+                  </label>
+
+                  <div className="quick-cash-row">
                     <button
-                      key={bill}
                       type="button"
                       className="pill"
-                      onClick={() => setCashAmount(String(bill))}
+                      onClick={() => setCashAmount(total.toFixed(2))}
                     >
-                      ₱{bill}
+                      Exact
                     </button>
-                  ))}
-                </div>
+                    {[100, 200, 500, 1000].map((bill) => (
+                      <button
+                        key={bill}
+                        type="button"
+                        className="pill"
+                        onClick={() => setCashAmount(String(bill))}
+                      >
+                        ₱{bill}
+                      </button>
+                    ))}
+                  </div>
 
-                <div className="summary-row">
-                  <span>Change</span>
-                  <span>{formatMoney(change)}</span>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="field">
-                  <span>QR Payment Receipt (required)</span>
-                  <label className="upload-dropzone" style={{ border: "2px dashed #f59e0b", background: "#fffbeb" }}>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={handleReceiptChange}
+                  <div className="summary-row">
+                    <span>Change</span>
+                    <span>{formatMoney(change)}</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="field">
+                    <span>QR Payment Receipt (required)</span>
+                    <label className="upload-dropzone" style={{ border: "2px dashed #f59e0b", background: "#fffbeb" }}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={handleReceiptChange}
+                      />
+                      <strong style={{ color: "#d97706" }}>
+                        {receiptFile ? receiptFile.name : "📷 Tap to Take / Upload Receipt Photo"}
+                      </strong>
+                      <span className="muted" style={{ fontSize: "0.85rem" }}>
+                        Required for QR / GCash payment
+                      </span>
+                    </label>
+                  </div>
+                  {receiptPreviewUrl && (
+                    <img
+                      src={receiptPreviewUrl}
+                      alt="Receipt preview"
+                      style={{
+                        width: "100%",
+                        maxHeight: 180,
+                        objectFit: "contain",
+                        borderRadius: 8,
+                        border: "1px solid #e5e7eb",
+                      }}
                     />
-                    <strong style={{ color: "#d97706" }}>
-                      {receiptFile ? receiptFile.name : "📷 Tap to Take / Upload Receipt Photo"}
-                    </strong>
-                    <span className="muted" style={{ fontSize: "0.85rem" }}>
-                      Required for QR / GCash payment
-                    </span>
-                  </label>
-                </div>
-                {receiptPreviewUrl && (
-                  <img
-                    src={receiptPreviewUrl}
-                    alt="Receipt preview"
-                    style={{
-                      width: "100%",
-                      maxHeight: 180,
-                      objectFit: "contain",
-                      borderRadius: 8,
-                      border: "1px solid #e5e7eb",
-                    }}
-                  />
-                )}
-                <p className="muted" style={{ marginTop: 0 }}>
-                  QR walk-in orders are recorded only after a receipt photo is attached.
-                </p>
-              </>
-            )}
+                  )}
+                  <p className="muted" style={{ marginTop: 0 }}>
+                    QR walk-in orders are recorded only after a receipt photo is attached.
+                  </p>
+                </>
+              )}
 
-            <button
-              type="button"
-              className="btn btn-primary btn-block"
-              onClick={handleCompleteSale}
-              disabled={
-                busy ||
-                !canSell ||
-                cart.length === 0 ||
-                (paymentMethod === "CASH" ? parsedCash < total : !receiptFile)
-              }
-            >
-              {busy ? "Completing..." : "Complete Sale"}
-            </button>
-          </div>
-        </aside>
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={handleCompleteSale}
+                disabled={
+                  busy ||
+                  !canSell ||
+                  cart.length === 0 ||
+                  (paymentMethod === "CASH" ? parsedCash < total : !receiptFile)
+                }
+              >
+                {busy ? "Completing..." : "Complete Sale"}
+              </button>
+            </div>
+          </aside>
+        </div>
       </div>
 
       {customizingProduct && (
