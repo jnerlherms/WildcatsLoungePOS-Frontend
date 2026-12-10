@@ -343,26 +343,27 @@ export default function CounterSale({
     addLineToCart(product, null, null);
   };
 
-  const renderProductCard = (product) => {
+  const renderProductTile = (product) => {
     const outOfStock = product.stock <= 0;
     const inSaleQty = cartQuantity(product.id);
     return (
       <button
         key={product.id}
         type="button"
-        className={`product-card ${outOfStock ? "out-of-stock" : ""} ${
+        className={`product-tile ${outOfStock ? "out-of-stock" : ""} ${
           inSaleQty > 0 ? "in-cart" : ""
         }`}
         onClick={() => addProduct(product)}
         disabled={outOfStock}
       >
         {inSaleQty > 0 && (
-          <span className="cart-qty-pill">{inSaleQty} in sale</span>
+          <span className="product-tile-qty">{inSaleQty} in sale</span>
         )}
-        <div>
-          <h3 className="product-name">{product.name}</h3>
-        </div>
-        <div className="product-footer">
+        <span className="product-tile-initial" aria-hidden="true">
+          {String(product.name || "?").trim().charAt(0).toUpperCase()}
+        </span>
+        <span className="product-tile-name">{product.name}</span>
+        <span className="product-tile-footer">
           <span className="price">{formatMoney(product.price)}</span>
           <span className={`stock ${outOfStock ? "danger" : "available"}`}>
             {outOfStock
@@ -371,7 +372,7 @@ export default function CounterSale({
                 ? `${product.stock} available`
                 : "Available"}
           </span>
-        </div>
+        </span>
       </button>
     );
   };
@@ -582,9 +583,6 @@ export default function CounterSale({
                     <span className="category-tile-initial" aria-hidden="true">
                       {category.name.trim().charAt(0).toUpperCase()}
                     </span>
-                    <span className="category-tile-arrow" aria-hidden="true">
-                      →
-                    </span>
                     <span className="category-tile-name">{category.name}</span>
                     <span className="category-tile-meta">
                       {category.count}{" "}
@@ -603,17 +601,17 @@ export default function CounterSale({
               </p>
             </div>
           ) : (
-            <div className="product-grid" key={selectedCategory || "search"}>
+            <div className="product-tile-grid" key={selectedCategory || "search"}>
               {isSearching && !selectedCategory
                 ? productGroups.map((group) => (
                     <Fragment key={group.key}>
                       <div className="product-grid-divider">
                         <span>{group.name}</span>
                       </div>
-                      {group.products.map(renderProductCard)}
+                      {group.products.map(renderProductTile)}
                     </Fragment>
                   ))
-                : visibleProducts.map(renderProductCard)}
+                : visibleProducts.map(renderProductTile)}
             </div>
           )}
         </section>
