@@ -367,8 +367,9 @@ export default function App() {
       setOrderDashboard(dashboardData);
       setPendingVoidCount((voidTicketData || []).length);
     } catch (err) {
+      console.error(`Cannot reach API at ${BACKEND_BASE}`, err);
       setConnectionError(
-        `Cannot reach Spring Boot API at ${BACKEND_BASE} (${err.message})`
+        "Unable to connect to the server. Please check your connection and try again."
       );
     } finally {
       if (!silent) setLoading(false);
@@ -396,8 +397,11 @@ export default function App() {
         return true;
       }));
       setOrderDashboard(dashboardData);
-    } catch {
-      setConnectionError(`Cannot reach Spring Boot API at ${BACKEND_BASE}`);
+    } catch (err) {
+      console.error(`Cannot reach API at ${BACKEND_BASE}`, err);
+      setConnectionError(
+        "Unable to connect to the server. Please check your connection and try again."
+      );
     } finally {
       ordersRequestRef.current = false;
     }
