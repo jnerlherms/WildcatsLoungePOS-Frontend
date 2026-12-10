@@ -545,12 +545,21 @@ h3,
   gap: 0.9rem;
   align-self: start;
   position: sticky;
-  top: 84px;
+  /* Staff layout has no sticky topbar, so keep this near the viewport top. */
+  top: 1rem;
+  /* Keep the sale button reachable even on short desktop viewports. */
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
 }
 
 .counter-sale-side .cart-panel {
   position: static;
   top: auto;
+}
+
+.counter-sale-side .cart-items {
+  max-height: 200px;
 }
 
 .cart-header {
@@ -2407,6 +2416,8 @@ textarea.input {
   .counter-sale-side {
     position: static;
     width: 100%;
+    max-height: none;
+    overflow: visible;
   }
 
   .callout-box,
