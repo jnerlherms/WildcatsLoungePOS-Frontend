@@ -3,6 +3,11 @@ import { posApi } from "../api/posApi";
 import { subscribeToServerEvents } from "../api/serverEvents";
 import { groupProductsByCategory } from "../utils/productGroups";
 import {
+  CATEGORY_TYPE_LABELS,
+  normalizeCategoryType,
+  readWalkinPreferences,
+} from "../utils/staffPreferences";
+import {
   formatStaffOnDuty,
   getTodayIso,
   isLunchBreakAt,
@@ -140,6 +145,7 @@ export default function CounterSale({
   const [customerName, setCustomerName] = useState("");
   const [orderType, setOrderType] = useState("DINE_IN");
   const [now, setNow] = useState(Date.now());
+  const [walkinPrefs] = useState(() => readWalkinPreferences());
 
   const [customizingProduct, setCustomizingProduct] = useState(null);
   const [selectedSize, setSelectedSize] = useState(null);
@@ -227,6 +233,7 @@ export default function CounterSale({
       id: String(category.id),
       name: category.name || "Untitled category",
       count: categoryCounts.get(String(category.id)) || 0,
+      type: normalizeCategoryType(category.categoryType),
     }))
     .filter((category) => category.count > 0);
 
@@ -235,8 +242,52 @@ export default function CounterSale({
       id: "uncategorized",
       name: "Other",
       count: categoryCounts.get("uncategorized"),
+      type: "OTHER",
     });
   }
+
+  const categoryTypeOrder = (() => {
+    const canonicalTypes = ["DRINK", "PASTRY", "ADDON"];
+    let typeOrder;
+    if (walkinPrefs.categoryOrder === "manager") {
+      // Keep the manager's category ordering (first appearance wins).
+      typeOrder = [];
+      for (const tile of categoryTiles) {
+        if (!typeOrder.includes(tile.type)) typeOrder.push(tile.type);
+      }
+    } else {
+      typeOrder = [
+        walkinPrefs.categoryOrder,
+        ...canonicalTypes.filter(
+          (type) => type !== walkinPrefs.categoryOrder
+        ),
+      ];
+    }
+    for (const tile of categoryTiles) {
+      if (!typeOrder.includes(tile.type)) typeOrder.push(tile.type);
+    }
+    return typeOrder;
+  })();
+
+  const orderedCategoryTiles =
+    walkinPrefs.categoryOrder === "manager"
+      ? categoryTiles
+      : categoryTypeOrder.flatMap((type) =>
+          categoryTiles.filter((tile) => tile.type === type)
+        );
+
+  const walkinCategoryGroups = walkinPrefs.categoryDividers
+    ? categoryTypeOrder
+        .map((type) => ({
+          type,
+          label: CATEGORY_TYPE_LABELS[type] || type,
+          tiles: categoryTiles.filter((tile) => tile.type === type),
+        }))
+        .filter((group) => group.tiles.length > 0)
+    : null;
+
+  const gridAlignClass =
+    walkinPrefs.gridAlign === "right" ? " walkin-grid-align-right" : "";
 
   const selectedCategoryName =
     categoryTiles.find((category) => category.id === String(selectedCategory))
@@ -514,6 +565,26 @@ export default function CounterSale({
     }
   };
 
+  const renderCategoryTile = (category) => (
+    <button
+      key={category.id}
+      type="button"
+      className="category-tile"
+      onClick={() => {
+        setSelectedCategory(category.id);
+        setSearch("");
+      }}
+    >
+      <span className="category-tile-initial" aria-hidden="true">
+        {category.name.trim().charAt(0).toUpperCase()}
+      </span>
+      <span className="category-tile-name">{category.name}</span>
+      <span className="category-tile-meta">
+        {category.count} {category.count === 1 ? "item" : "items"}
+      </span>
+    </button>
+  );
+
   return (
     <div className="dashboard-wrap">
       <div className="pos-layout">
@@ -569,27 +640,17 @@ export default function CounterSale({
                 <p>No items available right now.</p>
               </div>
             ) : (
-              <div className="category-grid">
-                {categoryTiles.map((category) => (
-                  <button
-                    key={category.id}
-                    type="button"
-                    className="category-tile"
-                    onClick={() => {
-                      setSelectedCategory(category.id);
-                      setSearch("");
-                    }}
-                  >
-                    <span className="category-tile-initial" aria-hidden="true">
-                      {category.name.trim().charAt(0).toUpperCase()}
-                    </span>
-                    <span className="category-tile-name">{category.name}</span>
-                    <span className="category-tile-meta">
-                      {category.count}{" "}
-                      {category.count === 1 ? "item" : "items"}
-                    </span>
-                  </button>
-                ))}
+              <div className={`category-grid${gridAlignClass}`}>
+                {walkinCategoryGroups
+                  ? walkinCategoryGroups.map((group) => (
+                      <Fragment key={group.type}>
+                        <div className="category-grid-divider">
+                          <span>{group.label}</span>
+                        </div>
+                        {group.tiles.map(renderCategoryTile)}
+                      </Fragment>
+                    ))
+                  : orderedCategoryTiles.map(renderCategoryTile)}
               </div>
             )
           ) : visibleProducts.length === 0 ? (
@@ -601,7 +662,7 @@ export default function CounterSale({
               </p>
             </div>
           ) : (
-            <div className="product-tile-grid" key={selectedCategory || "search"}>
+            <div className={`product-tile-grid${gridAlignClass}`} key={selectedCategory || "search"}>
               {isSearching && !selectedCategory
                 ? productGroups.map((group) => (
                     <Fragment key={group.key}>
@@ -844,25 +905,27 @@ export default function CounterSale({
                     />
                   </label>
 
-                  <div className="quick-cash-row">
-                    <button
-                      type="button"
-                      className="pill"
-                      onClick={() => setCashAmount(total.toFixed(2))}
-                    >
-                      Exact
-                    </button>
-                    {[100, 200, 500, 1000].map((bill) => (
+                  {walkinPrefs.quickCash && (
+                    <div className="quick-cash-row">
                       <button
-                        key={bill}
                         type="button"
                         className="pill"
-                        onClick={() => setCashAmount(String(bill))}
+                        onClick={() => setCashAmount(total.toFixed(2))}
                       >
-                        ₱{bill}
+                        Exact
                       </button>
-                    ))}
-                  </div>
+                      {[100, 200, 500, 1000].map((bill) => (
+                        <button
+                          key={bill}
+                          type="button"
+                          className="pill"
+                          onClick={() => setCashAmount(String(bill))}
+                        >
+                          ₱{bill}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="summary-row">
                     <span>Change</span>

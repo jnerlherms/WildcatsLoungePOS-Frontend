@@ -1,5 +1,11 @@
 import { useState } from "react";
 import { posApi } from "../api/posApi";
+import {
+  CATEGORY_ORDER_OPTIONS,
+  GRID_ALIGN_OPTIONS,
+  readWalkinPreferences,
+  saveWalkinPreferences,
+} from "../utils/staffPreferences";
 import Toast, { ToastContainer } from "./Toast";
 
 export default function SettingsPanel({ staffSession, onLogout }) {
@@ -15,6 +21,7 @@ export default function SettingsPanel({ staffSession, onLogout }) {
   const [compactView, setCompactView] = useState(() => {
     return localStorage.getItem("pos_compact_view") === "true";
   });
+  const [walkinPrefs, setWalkinPrefs] = useState(() => readWalkinPreferences());
 
   const handlePinChange = async (e) => {
     e.preventDefault();
@@ -50,6 +57,15 @@ export default function SettingsPanel({ staffSession, onLogout }) {
     localStorage.setItem("pos_sound_enabled", String(soundEnabled));
     localStorage.setItem("pos_compact_view", String(compactView));
     setToast({ type: "success", message: "Preferences saved successfully!" });
+  };
+
+  const updateWalkinPref = (key, value) =>
+    setWalkinPrefs((prev) => ({ ...prev, [key]: value }));
+
+  const handleSaveWalkinPreferences = (e) => {
+    e.preventDefault();
+    saveWalkinPreferences(walkinPrefs);
+    setToast({ type: "success", message: "Walk-in preferences saved!" });
   };
 
   return (
@@ -191,6 +207,81 @@ export default function SettingsPanel({ staffSession, onLogout }) {
           <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
             <button type="submit" className="btn btn-secondary">
               Save Preferences
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Walk-in Order Preferences Section */}
+      <section className="panel" style={{ marginBottom: "1.5rem" }}>
+        <h3>Walk-in Order Preferences</h3>
+        <p className="muted" style={{ marginBottom: "1rem" }}>
+          Customize the Walk-in Order catalog and cart for this device.
+        </p>
+
+        <form onSubmit={handleSaveWalkinPreferences} className="stack-form">
+          <label style={{ display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", marginBottom: "0.75rem" }}>
+            <input
+              type="checkbox"
+              checked={walkinPrefs.quickCash}
+              onChange={(e) => updateWalkinPref("quickCash", e.target.checked)}
+              style={{ width: "1.2rem", height: "1.2rem", accentColor: "var(--caramel)" }}
+            />
+            <div>
+              <strong>Show Quick Cash Buttons</strong>
+              <div className="muted" style={{ fontSize: "0.85rem" }}>Show the Exact and bill shortcuts in the Walk-in cart.</div>
+            </div>
+          </label>
+
+          <label style={{ display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", marginBottom: "0.75rem" }}>
+            <input
+              type="checkbox"
+              checked={walkinPrefs.categoryDividers}
+              onChange={(e) => updateWalkinPref("categoryDividers", e.target.checked)}
+              style={{ width: "1.2rem", height: "1.2rem", accentColor: "var(--caramel)" }}
+            />
+            <div>
+              <strong>Enable Dividers by Category Type</strong>
+              <div className="muted" style={{ fontSize: "0.85rem" }}>Group categories into Drinks, Pastries, and Add-ons rows.</div>
+            </div>
+          </label>
+
+          <div className="field">
+            <span>Which Category Type Goes First</span>
+            <select
+              className="input"
+              value={walkinPrefs.categoryOrder}
+              onChange={(e) => updateWalkinPref("categoryOrder", e.target.value)}
+            >
+              {CATEGORY_ORDER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <span className="muted" style={{ fontSize: "0.8rem" }}>
+              Choose which category type appears first in the Walk-in grid.
+            </span>
+          </div>
+
+          <div className="field">
+            <span>Category &amp; Product Alignment</span>
+            <select
+              className="input"
+              value={walkinPrefs.gridAlign}
+              onChange={(e) => updateWalkinPref("gridAlign", e.target.value)}
+            >
+              {GRID_ALIGN_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+            <button type="submit" className="btn btn-secondary">
+              Save Walk-in Preferences
             </button>
           </div>
         </form>

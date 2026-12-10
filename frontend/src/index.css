@@ -628,7 +628,8 @@ h3,
   }
 }
 
-.product-grid-divider {
+.product-grid-divider,
+.category-grid-divider {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
@@ -636,11 +637,13 @@ h3,
   margin-top: 0.35rem;
 }
 
-.product-grid-divider:first-child {
+.product-grid-divider:first-child,
+.category-grid-divider:first-child {
   margin-top: 0;
 }
 
-.product-grid-divider span {
+.product-grid-divider span,
+.category-grid-divider span {
   font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -649,11 +652,29 @@ h3,
   white-space: nowrap;
 }
 
-.product-grid-divider::after {
+.product-grid-divider::after,
+.category-grid-divider::after {
   content: "";
   flex: 1;
   height: 1px;
   background: var(--border-strong);
+}
+
+/* Walk-in grid alignment: place category/product tiles starting from the
+   right edge instead of the left edge. */
+.walkin-grid-align-right {
+  direction: rtl;
+}
+
+.walkin-grid-align-right .category-tile,
+.walkin-grid-align-right .product-tile {
+  direction: ltr;
+  text-align: right;
+}
+
+.walkin-grid-align-right .category-tile-initial {
+  right: auto;
+  left: 0.65rem;
 }
 
 .product-card {
