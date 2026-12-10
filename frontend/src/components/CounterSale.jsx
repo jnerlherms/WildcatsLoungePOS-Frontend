@@ -210,12 +210,54 @@ export default function CounterSale({
     };
   }, [receiptPreviewUrl]);
 
+  const isSearching = Boolean(search.trim());
+
+  const categoryCounts = products.reduce((counts, product) => {
+    if (!product.active) return counts;
+    const key =
+      product.category?.id != null
+        ? String(product.category.id)
+        : "uncategorized";
+    counts.set(key, (counts.get(key) || 0) + 1);
+    return counts;
+  }, new Map());
+
+  const categoryTiles = categories
+    .map((category) => ({
+      id: String(category.id),
+      name: category.name || "Untitled category",
+      count: categoryCounts.get(String(category.id)) || 0,
+    }))
+    .filter((category) => category.count > 0);
+
+  if (categoryCounts.get("uncategorized")) {
+    categoryTiles.push({
+      id: "uncategorized",
+      name: "Other",
+      count: categoryCounts.get("uncategorized"),
+    });
+  }
+
+  const selectedCategoryName =
+    categoryTiles.find((category) => category.id === String(selectedCategory))
+      ?.name ||
+    categories.find(
+      (category) => String(category.id) === String(selectedCategory)
+    )?.name ||
+    "Menu";
+
+  const showingCategories = !selectedCategory && !isSearching;
+
   const visibleProducts = products.filter((product) => {
     const matchesSearch = String(product.name || "")
       .toLowerCase()
       .includes(search.trim().toLowerCase());
+    const categoryKey =
+      product.category?.id != null
+        ? String(product.category.id)
+        : "uncategorized";
     const matchesCategory =
-      !selectedCategory || String(product.category?.id) === String(selectedCategory);
+      !selectedCategory || categoryKey === String(selectedCategory);
     return product.active && matchesSearch && matchesCategory;
   });
 
@@ -299,6 +341,39 @@ export default function CounterSale({
       return;
     }
     addLineToCart(product, null, null);
+  };
+
+  const renderProductCard = (product) => {
+    const outOfStock = product.stock <= 0;
+    const inSaleQty = cartQuantity(product.id);
+    return (
+      <button
+        key={product.id}
+        type="button"
+        className={`product-card ${outOfStock ? "out-of-stock" : ""} ${
+          inSaleQty > 0 ? "in-cart" : ""
+        }`}
+        onClick={() => addProduct(product)}
+        disabled={outOfStock}
+      >
+        {inSaleQty > 0 && (
+          <span className="cart-qty-pill">{inSaleQty} in sale</span>
+        )}
+        <div>
+          <h3 className="product-name">{product.name}</h3>
+        </div>
+        <div className="product-footer">
+          <span className="price">{formatMoney(product.price)}</span>
+          <span className={`stock ${outOfStock ? "danger" : "available"}`}>
+            {outOfStock
+              ? "Unavailable"
+              : product.category?.categoryType === "PASTRY"
+                ? `${product.stock} available`
+                : "Available"}
+          </span>
+        </div>
+      </button>
+    );
   };
 
   const handleConfirmCustomDrink = (e) => {
@@ -448,78 +523,97 @@ export default function CounterSale({
               className="input search-input"
               placeholder="Search items..."
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSearch(value);
+                if (value.trim()) setSelectedCategory("");
+              }}
             />
-            <div className="category-pills">
-              <button
-                type="button"
-                className={`pill ${selectedCategory === "" ? "active" : ""}`}
-                onClick={() => setSelectedCategory("")}
-              >
-                All
-              </button>
-              {categories.map((category) => (
+            {selectedCategory ? (
+              <div className="catalog-breadcrumb">
                 <button
-                  key={category.id}
                   type="button"
-                  className={`pill ${
-                    String(selectedCategory) === String(category.id) ? "active" : ""
-                  }`}
-                  onClick={() => setSelectedCategory(String(category.id))}
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setSelectedCategory("")}
                 >
-                  {category.name}
+                  ← Categories
                 </button>
-              ))}
-            </div>
+                <div className="catalog-breadcrumb-info">
+                  <strong>{selectedCategoryName}</strong>
+                  <span className="muted">
+                    {visibleProducts.length}{" "}
+                    {visibleProducts.length === 1 ? "item" : "items"}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="catalog-breadcrumb">
+                <div className="catalog-breadcrumb-info">
+                  <strong>{isSearching ? "Search Results" : "Categories"}</strong>
+                  <span className="muted">
+                    {isSearching
+                      ? `${visibleProducts.length} ${
+                          visibleProducts.length === 1 ? "item" : "items"
+                        } found`
+                      : "Tap a category to view its items"}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
-          {visibleProducts.length === 0 ? (
+          {showingCategories ? (
+            categoryTiles.length === 0 ? (
+              <div className="empty-state">
+                <p>No items available right now.</p>
+              </div>
+            ) : (
+              <div className="category-grid">
+                {categoryTiles.map((category) => (
+                  <button
+                    key={category.id}
+                    type="button"
+                    className="category-tile"
+                    onClick={() => {
+                      setSelectedCategory(category.id);
+                      setSearch("");
+                    }}
+                  >
+                    <span className="category-tile-initial" aria-hidden="true">
+                      {category.name.trim().charAt(0).toUpperCase()}
+                    </span>
+                    <span className="category-tile-arrow" aria-hidden="true">
+                      →
+                    </span>
+                    <span className="category-tile-name">{category.name}</span>
+                    <span className="category-tile-meta">
+                      {category.count}{" "}
+                      {category.count === 1 ? "item" : "items"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : visibleProducts.length === 0 ? (
             <div className="empty-state">
-              <p>No items match your search.</p>
+              <p>
+                {isSearching
+                  ? "No items match your search."
+                  : "No items in this category."}
+              </p>
             </div>
           ) : (
-            <div className="product-grid" key={selectedCategory || "all"}>
-              {productGroups.map((group) => (
-                <Fragment key={group.key}>
-                  <div className="product-grid-divider">
-                    <span>{group.name}</span>
-                  </div>
-                  {group.products.map((product) => {
-                    const outOfStock = product.stock <= 0;
-                    const inSaleQty = cartQuantity(product.id);
-                    return (
-                      <button
-                        key={product.id}
-                        type="button"
-                        className={`product-card ${outOfStock ? "out-of-stock" : ""} ${
-                          inSaleQty > 0 ? "in-cart" : ""
-                        }`}
-                        onClick={() => addProduct(product)}
-                        disabled={outOfStock}
-                      >
-                        {inSaleQty > 0 && (
-                          <span className="cart-qty-pill">{inSaleQty} in sale</span>
-                        )}
-                        <div>
-                          <h3 className="product-name">{product.name}</h3>
-                        </div>
-                        <div className="product-footer">
-                          <span className="price">{formatMoney(product.price)}</span>
-                          <span
-                            className={`stock ${outOfStock ? "danger" : "available"}`}
-                          >
-                            {outOfStock
-                              ? "Unavailable"
-                              : product.category?.categoryType === "PASTRY"
-                                ? `${product.stock} available`
-                                : "Available"}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </Fragment>
-              ))}
+            <div className="product-grid" key={selectedCategory || "search"}>
+              {isSearching && !selectedCategory
+                ? productGroups.map((group) => (
+                    <Fragment key={group.key}>
+                      <div className="product-grid-divider">
+                        <span>{group.name}</span>
+                      </div>
+                      {group.products.map(renderProductCard)}
+                    </Fragment>
+                  ))
+                : visibleProducts.map(renderProductCard)}
             </div>
           )}
         </section>
