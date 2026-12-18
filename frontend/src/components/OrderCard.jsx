@@ -3,7 +3,7 @@ import { peso, timeOf } from '../lib/format'
 
 const terminal = ['COMPLETED', 'VOIDED', 'EXPIRED']
 
-export default function OrderCard({ order, onPay, onReady, onComplete, onVoid, onView }) {
+export default function OrderCard({ order, onPay, onPayOnline, onReady, onComplete, onVoid, onView }) {
   const items = order.items || []
   const count = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
   const canVoid = !terminal.includes(order.status)
@@ -52,9 +52,14 @@ export default function OrderCard({ order, onPay, onReady, onComplete, onVoid, o
           Details
         </Button>
         {order.status === 'PENDING_PAYMENT' && (
-          <Button variant="gold" onClick={onPay}>
-            Pay cash
-          </Button>
+          <>
+            <Button variant="gold" onClick={onPay}>
+              Pay cash
+            </Button>
+            <Button variant="ghost" onClick={onPayOnline}>
+              Upload receipt
+            </Button>
+          </>
         )}
         {order.status === 'PAID' && (
           <Button onClick={onReady}>Notify ready</Button>

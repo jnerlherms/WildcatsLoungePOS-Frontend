@@ -7,6 +7,7 @@ import { Button, Choice, Spinner, inputCls } from '../components/ui'
 import OrderCard from '../components/OrderCard'
 import OrderDetailsModal from '../components/OrderDetailsModal'
 import PayCashModal from '../components/PayCashModal'
+import PayOnlineModal from '../components/PayOnlineModal'
 import VoidModal from '../components/VoidModal'
 import VoidTicketsPanel from '../components/VoidTicketsPanel'
 
@@ -25,6 +26,7 @@ export default function OrdersPage() {
   const [query, setQuery] = useState('')
   const [detail, setDetail] = useState(null)
   const [pay, setPay] = useState(null)
+  const [payOnline, setPayOnline] = useState(null)
   const [voiding, setVoiding] = useState(null)
   const { orders, loading, error, reload } = useOrders(tab === 'ALL' ? undefined : tab)
 
@@ -69,7 +71,17 @@ export default function OrdersPage() {
         />
       </div>
 
-      {isManager && <VoidTicketsPanel onChanged={reload} />}
+      {isManager && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <VoidTicketsPanel onChanged={reload} />
+          <Button
+            variant="ghost"
+            onClick={() => act(() => api.cleanupUnpaid(), 'Expired unpaid orders checked')}
+          >
+            Expire unpaid
+          </Button>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {TABS.map(([value, label]) => (
@@ -89,6 +101,7 @@ export default function OrdersPage() {
               order={order}
               onView={() => setDetail(order)}
               onPay={() => setPay(order)}
+              onPayOnline={() => setPayOnline(order)}
               onReady={() =>
                 act(
                   () => api.notifyOrder(order.id, user.name),
@@ -110,6 +123,13 @@ export default function OrdersPage() {
       {detail && <OrderDetailsModal order={detail} onClose={() => setDetail(null)} />}
       {pay && (
         <PayCashModal order={pay} onClose={() => setPay(null)} onDone={reload} />
+      )}
+      {payOnline && (
+        <PayOnlineModal
+          order={payOnline}
+          onClose={() => setPayOnline(null)}
+          onDone={reload}
+        />
       )}
       {voiding && (
         <VoidModal order={voiding} onClose={() => setVoiding(null)} onDone={reload} />

@@ -87,6 +87,7 @@ export const api = {
   order: (id) => request(`/api/orders/${id}`),
   dashboard: (date) => request('/api/orders/dashboard' + qs({ date })),
   summary: (params) => request('/api/orders/summary' + qs(params)),
+  cleanupUnpaid: () => request('/api/orders/cleanup-unpaid', { method: 'POST' }),
   counterSale: (payload, receipt) => {
     const form = new FormData()
     // The backend reads "payload" as JSON, so it must be sent as a JSON blob part.
