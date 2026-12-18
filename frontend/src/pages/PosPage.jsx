@@ -1,18 +1,18 @@
 import { useState } from 'react'
 import { useMenu } from '../hooks/useMenu'
 import { useCart } from '../context/CartContext'
-import { useToast } from '../context/ToastContext'
 import { needsOptions } from '../lib/format'
 import ProductGrid from '../components/ProductGrid'
 import CartPanel from '../components/CartPanel'
 import OptionsModal from '../components/OptionsModal'
+import CheckoutModal from '../components/CheckoutModal'
 import { Button, Spinner } from '../components/ui'
 
 export default function PosPage() {
   const { categories, products, loading, error, reload } = useMenu()
   const cart = useCart()
-  const toast = useToast()
   const [picked, setPicked] = useState(null)
+  const [checkout, setCheckout] = useState(false)
 
   if (loading) return <Spinner className="mx-auto mt-20" />
   if (error)
@@ -30,7 +30,7 @@ export default function PosPage() {
       <div className="min-h-0 lg:overflow-y-auto">
         <ProductGrid categories={categories} products={products} onPick={onPick} />
       </div>
-      <CartPanel onCheckout={() => toast.info('Checkout comes in the next commit')} />
+      <CartPanel onCheckout={() => setCheckout(true)} />
 
       {picked && (
         <OptionsModal
@@ -42,6 +42,7 @@ export default function PosPage() {
           }}
         />
       )}
+      {checkout && <CheckoutModal onClose={() => setCheckout(false)} onDone={reload} />}
     </div>
   )
 }
