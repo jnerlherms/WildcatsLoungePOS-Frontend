@@ -314,7 +314,89 @@ function summaryFor(date) {
   }
 }
 
-function offlineFallback(_path, _options = {}) {
+function offlineFallback(path, options = {}) {
+  const [pathname, queryString = ''] = path.split('?')
+  const headers = options.headers || {}
+  const query = new URLSearchParams(queryString)
+  const numberFrom = (pattern) => {
+    const match = pathname.match(pattern)
+    return match ? Number(match[1]) : null
+  }
+
+  if (pathname === '/api/staff-users/login') {
+    return clone({ ...OFFLINE_USER, role: 'CASHIER' })
+  }
+  if (pathname === '/api/staff-users/staff-session') return clone(OFFLINE_USER)
+
+  if (pathname === '/api/categories') return clone(offlineCategoryState)
+
+  if (pathname === '/api/products') {
+    const search = (query.get('search') || '').toLowerCase()
+    const categoryId = query.get('categoryId')
+    return clone(
+      offlineProductState.filter(
+        (product) =>
+          (!search || `${product.name} ${product.sku || ''}`.toLowerCase().includes(search)) &&
+          (!categoryId || String(product.category?.id || '') === categoryId),
+      ),
+    )
+  }
+
+  if (pathname === '/api/menu-session') {
+    const sessionId = headers['X-Menu-Session'] || `offline-session-${nextId()}`
+    const now = new Date()
+    return clone({
+      valid: true,
+      sessionId,
+      createdAt: now.toISOString(),
+      lastSeenAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
+    })
+  }
+
+  if (pathname === '/api/orders') {
+    const status = query.get('status')
+    const filtered = status ? offlineOrders.filter((order) => order.status === status) : offlineOrders
+    if (query.has('page') || query.has('size')) {
+      const page = Number(query.get('page') || 0)
+      const size = Number(query.get('size') || 10)
+      return clone({
+        items: filtered.slice(page * size, page * size + size),
+        page,
+        size,
+        totalItems: filtered.length,
+        totalPages: Math.max(1, Math.ceil(filtered.length / size)),
+      })
+    }
+    return clone(filtered)
+  }
+  if (pathname === '/api/orders/dashboard') {
+    const date = query.get('date')
+    return {
+      awaitingPayment: offlineOrders.filter((order) => order.status === 'PENDING_PAYMENT').length,
+      inBaristaQueue: offlineOrders.filter((order) => order.status === 'PAID').length,
+      completedToday: offlineOrders.filter((order) => order.status === 'COMPLETED').length,
+      collectedSalesToday: summaryFor(date).grossSalesTotal,
+    }
+  }
+  if (pathname === '/api/orders/summary') {
+    return clone(
+      summaryFor(query.get('date') || query.get('startDate') || new Date().toISOString().slice(0, 10)),
+    )
+  }
+
+  const singleOrderId = numberFrom(/^\/api\/orders\/(\d+)$/)
+  if (singleOrderId !== null) {
+    const order = offlineOrders.find((entry) => entry.id === singleOrderId)
+    if (!order) throw new ApiError('Offline demo order not found.', 404)
+    return clone(order)
+  }
+
+  if (pathname === '/api/void-tickets') {
+    const status = query.get('status')
+    return clone(status ? offlineTickets.filter((ticket) => ticket.status === status) : offlineTickets)
+  }
+
   return null
 }
 
