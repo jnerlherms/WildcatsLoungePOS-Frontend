@@ -1,7 +1,20 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { AuthProvider } from './context/AuthContext'
+import { ToastProvider } from './context/ToastContext'
+import LoginPage from './pages/LoginPage'
+
 export default function App() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-stone-100">
-      <h1 className="text-3xl font-bold text-red-800">Wildcats Lounge POS</h1>
-    </div>
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/pos" element={<p className="p-6 font-bold">Signed in ✅</p>} />
+            <Route path="*" element={<Navigate to="/login" replace />} />
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
+    </BrowserRouter>
   )
 }
