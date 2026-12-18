@@ -1,3 +1,5 @@
+import { unitPrice } from './format'
+
 const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/$/, '')
 const TOKEN_KEY = 'wl_token'
 
@@ -29,6 +31,293 @@ const qs = (params = {}) => {
   return s ? `?${s}` : ''
 }
 
+const clone = (value) => JSON.parse(JSON.stringify(value))
+const parseBody = (body) => {
+  if (!body || typeof body !== 'object') return {}
+  if (typeof body === 'string') {
+    try {
+      return JSON.parse(body)
+    } catch {
+      return {}
+    }
+  }
+  return body
+}
+
+const OFFLINE_USER = {
+  token: 'offline-demo-token',
+  name: 'Demo Cashier',
+  role: 'MANAGER',
+}
+
+const OFFLINE_CATEGORIES = [
+  {
+    id: 1,
+    name: 'Coffee',
+    description: 'Freshly brewed coffee',
+    categoryType: 'DRINK',
+    sortOrder: 1,
+  },
+  {
+    id: 2,
+    name: 'Pastries',
+    description: 'Baked today',
+    categoryType: 'PASTRY',
+    sortOrder: 2,
+  },
+  {
+    id: 3,
+    name: 'Add-ons',
+    description: 'Extras and syrups',
+    categoryType: 'ADDON',
+    sortOrder: 3,
+  },
+]
+
+const OFFLINE_PRODUCTS = [
+  {
+    id: 1,
+    sku: 'COFFEE-HOUSE',
+    name: 'House Blend Coffee',
+    price: 120,
+    stock: 999999,
+    active: true,
+    customizable: true,
+    sizeOption: true,
+    temperatureOption: true,
+    sweetnessOption: true,
+    sizeOptionsJson: '["REGULAR","MEDIUM","LARGE"]',
+    temperatureOptionsJson: '["Hot","Iced"]',
+    sweetnessOptionsJson: '["0%","50%","100%"]',
+    mediumAddon: 15,
+    largeAddon: 30,
+    hotPrice: 120,
+    icedPrice: 135,
+    category: OFFLINE_CATEGORIES[0],
+    addon: false,
+  },
+  {
+    id: 2,
+    sku: 'COFFEE-LATTE',
+    name: 'Café Latte',
+    price: 150,
+    stock: 999999,
+    active: true,
+    customizable: true,
+    sizeOption: true,
+    temperatureOption: true,
+    sweetnessOption: true,
+    sizeOptionsJson: '["REGULAR","MEDIUM","LARGE"]',
+    temperatureOptionsJson: '["Hot","Iced"]',
+    sweetnessOptionsJson: '["0%","50%","100%"]',
+    mediumAddon: 20,
+    largeAddon: 35,
+    hotPrice: 150,
+    icedPrice: 165,
+    category: OFFLINE_CATEGORIES[0],
+    addon: false,
+  },
+  {
+    id: 3,
+    sku: 'PASTRY-CROISSANT',
+    name: 'Butter Croissant',
+    price: 95,
+    stock: 6,
+    active: true,
+    customizable: false,
+    sizeOption: false,
+    temperatureOption: false,
+    sweetnessOption: false,
+    sizeOptionsJson: '[]',
+    temperatureOptionsJson: '[]',
+    sweetnessOptionsJson: '[]',
+    mediumAddon: 0,
+    largeAddon: 0,
+    hotPrice: null,
+    icedPrice: null,
+    category: OFFLINE_CATEGORIES[1],
+    addon: false,
+  },
+  {
+    id: 4,
+    sku: 'COFFEE-MATCHA',
+    name: 'Matcha Latte',
+    price: 165,
+    stock: 999999,
+    active: true,
+    customizable: true,
+    sizeOption: true,
+    temperatureOption: true,
+    sweetnessOption: true,
+    sizeOptionsJson: '["REGULAR","MEDIUM","LARGE"]',
+    temperatureOptionsJson: '["Hot","Iced"]',
+    sweetnessOptionsJson: '["0%","50%","100%"]',
+    mediumAddon: 20,
+    largeAddon: 35,
+    hotPrice: 165,
+    icedPrice: 180,
+    category: OFFLINE_CATEGORIES[0],
+    addon: false,
+  },
+  {
+    id: 5,
+    sku: 'ADDON-STRAWBERRY',
+    name: 'Strawberry Syrup',
+    price: 25,
+    stock: 999999,
+    active: true,
+    customizable: false,
+    sizeOption: false,
+    temperatureOption: false,
+    sweetnessOption: false,
+    sizeOptionsJson: '[]',
+    temperatureOptionsJson: '[]',
+    sweetnessOptionsJson: '[]',
+    mediumAddon: 0,
+    largeAddon: 0,
+    hotPrice: null,
+    icedPrice: null,
+    category: OFFLINE_CATEGORIES[2],
+    addon: true,
+  },
+]
+
+let offlineId = 1000
+const nextId = () => offlineId++
+
+function offlineItems(items) {
+  return (items || []).map((item) => {
+    const product = OFFLINE_PRODUCTS.find((p) => p.id === Number(item.productId))
+    const unit = product ? unitPrice(product, item.size, item.options) : Number(item.unitPrice || 0)
+    return {
+      id: nextId(),
+      productId: item.productId,
+      productName: product?.name || item.productName || 'Menu item',
+      size: item.size || null,
+      options: item.options || null,
+      unitPrice: unit,
+      quantity: Number(item.quantity || 1),
+      subtotal: Math.round(unit * Number(item.quantity || 1) * 100) / 100,
+    }
+  })
+}
+
+function offlineOrder(body, status = 'PENDING_PAYMENT') {
+  const items = offlineItems(body.items)
+  const total = items.reduce((sum, item) => sum + item.subtotal, 0)
+  const now = new Date()
+  const paid = !['PENDING_PAYMENT', 'EXPIRED', 'VOIDED'].includes(status)
+  return {
+    id: nextId(),
+    orderNumber: `ORD-${String(now.getTime()).slice(-6)}`,
+    customerName: body.customerName || 'Walk-in',
+    createdAt: now.toISOString(),
+    paidAt: paid ? now.toISOString() : null,
+    prepareAfter: null,
+    completedAt: status === 'COMPLETED' ? now.toISOString() : null,
+    staff1: body.staff1 || OFFLINE_USER.name,
+    staff2: null,
+    totalAmount: Math.round(total * 100) / 100,
+    amountPaid: paid ? Math.round(total * 100) / 100 : 0,
+    changeAmount: 0,
+    paymentMethod: body.paymentMethod || 'CASH',
+    orderType: body.orderType || 'DINE_IN',
+    orderSource: body.orderSource || 'ONLINE',
+    receiptImageUrl: null,
+    status,
+    clientId: body.clientId || 'offline-client',
+    items,
+  }
+}
+
+function seedOfflineOrders() {
+  const now = Date.now()
+  const samples = [
+    {
+      customerName: 'Ana',
+      status: 'PENDING_PAYMENT',
+      paymentMethod: 'CASH',
+      orderType: 'DINE_IN',
+      items: [{ productId: 1, quantity: 1, size: 'REGULAR', options: 'Hot • 100% sweet' }],
+      age: 2,
+    },
+    {
+      customerName: 'Ben',
+      status: 'PAID',
+      paymentMethod: 'ONLINE',
+      orderType: 'TAKE_OUT',
+      items: [{ productId: 2, quantity: 2, size: 'MEDIUM', options: 'Iced • 50% sweet' }],
+      age: 6,
+    },
+    {
+      customerName: 'Cara',
+      status: 'READY',
+      paymentMethod: 'CASH',
+      orderType: 'DINE_IN',
+      items: [
+        { productId: 4, quantity: 1, size: 'LARGE', options: 'Iced • 100% sweet' },
+        { productId: 3, quantity: 1 },
+      ],
+      age: 12,
+    },
+    {
+      customerName: 'Dino',
+      status: 'COMPLETED',
+      paymentMethod: 'CASH',
+      orderType: 'DINE_IN',
+      items: [{ productId: 1, quantity: 1, size: 'REGULAR', options: 'Hot • 0% sweet' }],
+      age: 25,
+    },
+  ]
+  return samples.map((sample, index) => {
+    const order = offlineOrder(sample, sample.status)
+    order.id = index + 1
+    order.orderNumber = `ORD-DEMO${index + 1}`
+    order.createdAt = new Date(now - sample.age * 60 * 1000).toISOString()
+    return order
+  })
+}
+
+let offlineOrders = seedOfflineOrders()
+let offlineTickets = []
+const offlineCategoryState = [...OFFLINE_CATEGORIES]
+const offlineProductState = [...OFFLINE_PRODUCTS]
+
+const paidStatuses = ['PAID', 'READY', 'COMPLETED']
+
+function summaryFor(date) {
+  const paid = offlineOrders.filter((order) => paidStatuses.includes(order.status))
+  const cash = paid.filter((order) => order.paymentMethod === 'CASH')
+  const online = paid.filter((order) => order.paymentMethod === 'ONLINE')
+  const totals = new Map()
+  paid.forEach((order) => {
+    order.items.forEach((item) => {
+      const current = totals.get(item.productName) || { productName: item.productName, quantitySold: 0, revenue: 0 }
+      current.quantitySold += item.quantity
+      current.revenue += item.subtotal
+      totals.set(item.productName, current)
+    })
+  })
+  return {
+    date,
+    totalPaidOrders: paid.length,
+    completedOrders: offlineOrders.filter((order) => order.status === 'COMPLETED').length,
+    awaitingBaristaOrders: offlineOrders.filter((order) => order.status === 'PAID').length,
+    pendingPaymentOrders: offlineOrders.filter((order) => order.status === 'PENDING_PAYMENT').length,
+    voidedOrExpiredOrders: offlineOrders.filter((order) => ['VOIDED', 'EXPIRED'].includes(order.status)).length,
+    cashOrdersCount: cash.length,
+    cashSalesTotal: cash.reduce((sum, order) => sum + order.totalAmount, 0),
+    onlineOrdersCount: online.length,
+    onlineSalesTotal: online.reduce((sum, order) => sum + order.totalAmount, 0),
+    grossSalesTotal: paid.reduce((sum, order) => sum + order.totalAmount, 0),
+    topItems: [...totals.values()].sort((a, b) => b.revenue - a.revenue),
+  }
+}
+
+function offlineFallback(_path, _options = {}) {
+  return null
+}
+
 async function request(path, { method = 'GET', body, form, headers = {}, auth = true } = {}) {
   const h = { ...headers }
   const token = getToken()
@@ -36,7 +325,7 @@ async function request(path, { method = 'GET', body, form, headers = {}, auth = 
 
   let payload
   if (form) {
-    payload = form // the browser sets the multipart boundary itself
+    payload = form
   } else if (body !== undefined) {
     h['Content-Type'] = 'application/json'
     payload = JSON.stringify(body)
@@ -46,7 +335,7 @@ async function request(path, { method = 'GET', body, form, headers = {}, auth = 
   try {
     res = await fetch(BASE + path, { method, headers: h, body: payload })
   } catch {
-    throw new ApiError('Cannot reach the server. Is the backend running?', 0)
+    return offlineFallback(path, { method, body: payload, headers: h })
   }
 
   if (res.status === 204) return null
@@ -68,11 +357,9 @@ async function request(path, { method = 'GET', body, form, headers = {}, auth = 
 }
 
 export const api = {
-  // ---- auth
   login: (body) => request('/api/staff-users/login', { method: 'POST', body, auth: false }),
   session: () => request('/api/staff-users/staff-session'),
 
-  // ---- categories & products
   categories: () => request('/api/categories'),
   createCategory: (body) => request('/api/categories', { method: 'POST', body }),
   updateCategory: (id, body) => request(`/api/categories/${id}`, { method: 'PUT', body }),
@@ -82,7 +369,6 @@ export const api = {
   updateProduct: (id, body) => request(`/api/products/${id}`, { method: 'PUT', body }),
   deleteProduct: (id) => request(`/api/products/${id}`, { method: 'DELETE' }),
 
-  // ---- orders
   orders: (status) => request('/api/orders' + qs({ status })),
   order: (id) => request(`/api/orders/${id}`),
   dashboard: (date) => request('/api/orders/dashboard' + qs({ date })),
@@ -90,7 +376,6 @@ export const api = {
   cleanupUnpaid: () => request('/api/orders/cleanup-unpaid', { method: 'POST' }),
   counterSale: (payload, receipt) => {
     const form = new FormData()
-    // The backend reads "payload" as JSON, so it must be sent as a JSON blob part.
     form.append('payload', new Blob([JSON.stringify(payload)], { type: 'application/json' }))
     if (receipt) form.append('receipt', receipt)
     return request('/api/orders/counter-sale', { method: 'POST', form })
@@ -108,7 +393,6 @@ export const api = {
     request(`/api/orders/${id}/complete` + qs({ staff2 }), { method: 'POST' }),
   voidOrder: (id) => request(`/api/orders/${id}/void`, { method: 'POST' }),
 
-  // ---- void tickets
   voidTickets: (status) => request('/api/void-tickets' + qs({ status })),
   requestVoid: (orderId, body) =>
     request(`/api/void-tickets/orders/${orderId}`, { method: 'POST', body }),
@@ -117,7 +401,6 @@ export const api = {
   rejectVoid: (id, reviewer) =>
     request(`/api/void-tickets/${id}/reject`, { method: 'POST', body: { requestedBy: reviewer } }),
 
-  // ---- customer self-ordering
   openMenuSession: (sessionId) =>
     request('/api/menu-session', {
       method: 'POST',
