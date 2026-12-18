@@ -316,6 +316,8 @@ function summaryFor(date) {
 
 function offlineFallback(path, options = {}) {
   const [pathname, queryString = ''] = path.split('?')
+  const method = options.method || 'GET'
+  const body = parseBody(options.body)
   const headers = options.headers || {}
   const query = new URLSearchParams(queryString)
   const numberFrom = (pattern) => {
@@ -324,13 +326,38 @@ function offlineFallback(path, options = {}) {
   }
 
   if (pathname === '/api/staff-users/login') {
-    return clone({ ...OFFLINE_USER, role: 'CASHIER' })
+    return clone({ ...OFFLINE_USER, name: body.name || OFFLINE_USER.name, role: body.role || 'CASHIER' })
   }
   if (pathname === '/api/staff-users/staff-session') return clone(OFFLINE_USER)
 
-  if (pathname === '/api/categories') return clone(offlineCategoryState)
+  if (pathname === '/api/categories') {
+    if (method === 'POST') {
+      const category = { id: nextId(), sortOrder: 99, ...body }
+      offlineCategoryState.push(category)
+      return clone(category)
+    }
+    return clone(offlineCategoryState)
+  }
+  const categoryId = numberFrom(/^\/api\/categories\/(\d+)$/)
+  if (categoryId !== null) {
+    const index = offlineCategoryState.findIndex((category) => category.id === categoryId)
+    if (method === 'DELETE') {
+      if (index >= 0) offlineCategoryState.splice(index, 1)
+      return null
+    }
+    if (index >= 0 && body.name) {
+      offlineCategoryState[index] = { ...offlineCategoryState[index], ...body }
+      return clone(offlineCategoryState[index])
+    }
+    return clone(offlineCategoryState[index] || {})
+  }
 
   if (pathname === '/api/products') {
+    if (method === 'POST') {
+      const product = { id: nextId(), active: true, ...body }
+      offlineProductState.push(product)
+      return clone(product)
+    }
     const search = (query.get('search') || '').toLowerCase()
     const categoryId = query.get('categoryId')
     return clone(
@@ -340,6 +367,19 @@ function offlineFallback(path, options = {}) {
           (!categoryId || String(product.category?.id || '') === categoryId),
       ),
     )
+  }
+  const productId = numberFrom(/^\/api\/products\/(\d+)$/)
+  if (productId !== null) {
+    const index = offlineProductState.findIndex((product) => product.id === productId)
+    if (method === 'DELETE') {
+      if (index >= 0) offlineProductState.splice(index, 1)
+      return null
+    }
+    if (index >= 0 && body.name) {
+      offlineProductState[index] = { ...offlineProductState[index], ...body }
+      return clone(offlineProductState[index])
+    }
+    return clone(offlineProductState[index] || {})
   }
 
   if (pathname === '/api/menu-session') {
@@ -355,6 +395,11 @@ function offlineFallback(path, options = {}) {
   }
 
   if (pathname === '/api/orders') {
+    if (method === 'POST') {
+      const order = offlineOrder(body)
+      offlineOrders.unshift(order)
+      return clone(order)
+    }
     const status = query.get('status')
     const filtered = status ? offlineOrders.filter((order) => order.status === status) : offlineOrders
     if (query.has('page') || query.has('size')) {
@@ -384,6 +429,37 @@ function offlineFallback(path, options = {}) {
       summaryFor(query.get('date') || query.get('startDate') || new Date().toISOString().slice(0, 10)),
     )
   }
+  if (pathname === '/api/orders/cleanup-unpaid') return { expiredCount: 0 }
+  if (pathname === '/api/orders/counter-sale') {
+    const order = offlineOrder({ ...body, orderSource: 'COUNTER' }, 'PAID')
+    offlineOrders.unshift(order)
+    return [clone(order)]
+  }
+
+  const orderAction = pathname.match(/^\/api\/orders\/(\d+)\/(pay-cash|pay-online|notify|complete|void)$/)
+  if (orderAction) {
+    const order = offlineOrders.find((entry) => entry.id === Number(orderAction[1]))
+    if (!order) throw new ApiError('Offline demo order not found.', 404)
+    const action = orderAction[2]
+    if (action === 'pay-cash' || action === 'pay-online') {
+      const amount = Number(body.amountPaid || order.totalAmount)
+      order.status = 'PAID'
+      order.amountPaid = amount
+      order.changeAmount = Math.round((amount - order.totalAmount) * 100) / 100
+      order.paidAt = new Date().toISOString()
+      if (action === 'pay-online') order.paymentMethod = 'ONLINE'
+    } else if (action === 'notify') {
+      order.status = 'READY'
+      order.staff2 = body.staff2 || null
+    } else if (action === 'complete') {
+      order.status = 'COMPLETED'
+      order.staff2 = body.staff2 || order.staff2 || null
+      order.completedAt = new Date().toISOString()
+    } else {
+      order.status = 'VOIDED'
+    }
+    return clone(order)
+  }
 
   const singleOrderId = numberFrom(/^\/api\/orders\/(\d+)$/)
   if (singleOrderId !== null) {
@@ -395,6 +471,38 @@ function offlineFallback(path, options = {}) {
   if (pathname === '/api/void-tickets') {
     const status = query.get('status')
     return clone(status ? offlineTickets.filter((ticket) => ticket.status === status) : offlineTickets)
+  }
+  const voidRequestId = numberFrom(/^\/api\/void-tickets\/orders\/(\d+)$/)
+  if (voidRequestId !== null) {
+    const order = offlineOrders.find((entry) => entry.id === voidRequestId)
+    const ticket = {
+      id: nextId(),
+      orderId: voidRequestId,
+      orderNumber: order?.orderNumber || `ORD-${voidRequestId}`,
+      customerName: order?.customerName || 'Walk-in',
+      reason: body.reason || '',
+      requestedBy: body.requestedBy || OFFLINE_USER.name,
+      requestedAt: new Date().toISOString(),
+      status: 'PENDING',
+      reviewedAt: null,
+      reviewedBy: null,
+      order: order ? clone(order) : null,
+    }
+    offlineTickets.unshift(ticket)
+    return clone(ticket)
+  }
+  const voidReview = pathname.match(/^\/api\/void-tickets\/(\d+)\/(approve|reject)$/)
+  if (voidReview) {
+    const ticket = offlineTickets.find((entry) => entry.id === Number(voidReview[1]))
+    if (!ticket) throw new ApiError('Offline demo void ticket not found.', 404)
+    ticket.status = voidReview[2] === 'approve' ? 'APPROVED' : 'REJECTED'
+    ticket.reviewedAt = new Date().toISOString()
+    ticket.reviewedBy = body.requestedBy || OFFLINE_USER.name
+    if (ticket.status === 'APPROVED') {
+      const order = offlineOrders.find((entry) => entry.id === ticket.orderId)
+      if (order) order.status = 'VOIDED'
+    }
+    return clone(ticket)
   }
 
   return null
